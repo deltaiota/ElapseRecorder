@@ -63,7 +63,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld 个交叉淡化帧"
+                  "value" : "%lld个交叉淡化帧"
                 }
               }
             }
@@ -82,7 +82,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 天"
+            "value" : "%lld天"
           }
         }
       }
@@ -797,7 +797,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "约缩小 11 倍，近乎无损"
+            "value" : "约缩小11倍，近乎无损"
           }
         }
       }
@@ -814,7 +814,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "约缩小 20 倍，略有细节损失"
+            "value" : "约缩小20倍，略有细节损失"
           }
         }
       }
@@ -1283,7 +1283,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已将 %lld 帧压缩为 %lld 个视频 · 节省 %@。"
+            "value" : "已将%lld帧压缩为%lld个视频 · 节省%@。"
           }
         }
       }
@@ -1718,7 +1718,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅导出此范围内的帧（索引从 0 开始）。"
+            "value" : "仅导出此范围内的帧（索引从0开始）。"
           }
         }
       }
@@ -2026,7 +2026,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如果授予权限失败，请打开“系统设置 > 隐私与安全性 > 屏幕与系统音频录制”（点按以打开），移除 Elapse Recorder 后重新添加，然后重新打开应用。"
+            "value" : "如果授予权限失败，请打开“系统设置 > 隐私与安全性 > 屏幕与系统音频录制”（点按以打开），移除Elapse Recorder后重新添加，然后重新打开应用。"
           }
         }
       }
@@ -2267,7 +2267,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无损 PNG"
+            "value" : "无损PNG"
           }
         }
       }
@@ -2620,7 +2620,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "共 %lld"
+            "value" : "共%lld"
           }
         }
       }
@@ -2799,7 +2799,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将已完成会话的截图替换为每个窗口一个近乎无损的 HEVC 视频，通常可缩小约 10 倍。帧仍可浏览和导出。"
+            "value" : "将已完成会话的截图替换为每个窗口一个近乎无损的HEVC视频，通常可缩小约10倍。帧仍可浏览和导出。"
           }
         }
       }
@@ -2992,7 +2992,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 Elapse Recorder 捕获窗口之前，需要先授予屏幕录制权限。"
+            "value" : "在Elapse Recorder捕获窗口之前，需要先授予屏幕录制权限。"
           }
         }
       }

@@ -22,36 +22,52 @@
 
 ### <div><!--Empty Lines--><br /><br /></div>
 
-Elapse Recorder is a native macOS menu bar utility that periodically captures selected application windows while you work, automatically turning long, fragmented drawing, coding, and 3D-modeling sessions into **process timelapses.**
+Elapse Recorder is a native macOS menu bar app that takes periodic snapshots of selected application windows. It turns long drawing, coding, and 3D work sessions into timelapse videos without recording the whole screen continuously.
 
-After choosing the applications and monitoring rules you care about, no further intervention is required. Elapse Recorder runs quietly in the background on your schedule. When your work is done, browse the captured material in the library and export it.
+## What it does
 
-## Features
+- **Records selected apps:** Add applications to the whitelist, set an interval from 1 second to 1 hour, and choose automatic or manual capture. Automatic capture follows the target app's lifetime; apps that are already open are detected at launch.
+- **Keeps windows organized:** Each capturable window is recorded separately. One uninterrupted app run becomes a session, with stable window numbers and a history of title changes. Minimized, off-screen, and zero-size windows are skipped.
+- **Makes captures easy to review:** Browse by app, session, and window; switch between window timelines and an app-wide gallery; and open individual frames with Quick Look.
+- **Exports finished timelapses:** Export stored frames as H.264 (`.mp4` or `.mov`) or HEVC (`.mov`). Choose a frame rate or target duration, trim the range, cap the output resolution, add timestamps or crossfades, and optionally skip near-duplicate frames.
+- **Manages disk use:** New frames are written as HEIC or PNG, then compacted into verified HEVC segments in the background. Compaction yields to monitored foreground apps and adapts to CPU load. Optional age, size, and frame-count limits remove the oldest completed sessions first.
+- **Recovers from storage problems:** Recording pauses when the capture folder cannot be written and resumes after it becomes available again. Interrupted compaction keeps its source frames for recovery.
 
-- **Whitelist-driven capture:** Add selected applications to a whitelist. Elapse Recorder starts capturing while a target application is running and stops after it quits. Applications already running when Elapse Recorder starts are detected immediately.
-- **Per-window screenshots:** ScreenCaptureKit enumerates the target application's capturable windows and records each separately. Persistent per-window streams avoid rebuilding capture sessions on every interval. Minimized, off-screen, and zero-size windows are skipped.
-- **Sessions and stable window numbering:** One continuous application run forms a _session._ Windows receive stable numbers within that session, and window-title changes are recorded.
-- **Flexible scheduling:** Configure a capture interval for each application and choose automatic or manual capture mode.
-- **Durable, efficient storage:** Captures first enter a HEIC/PNG spool. Background HEVC compaction paces itself against CPU usage and pauses when a monitored application is frontmost. Only verified segments replace spool images. Recording pauses if the capture folder becomes unwritable and resumes when storage checks pass.
-- **Library:** Browse captures by application → session → window, inspect per-window **timeline graphs** or a flat application gallery, and open standalone images or video-backed frames with Quick Look.
-- **Timelapse video export:** Stream any combination of standalone and video-backed frames into source-resolution **H.264 or HEVC video** (`.mp4` / `.mov`), with configurable frame rate and optional crossfade interpolation between adjacent frames.
+## Getting started
+
+1. Grant Screen Recording access when prompted.
+2. Open the library from the menu bar and add the applications you want to record.
+3. Set a capture interval and choose **Automatic Capture** or **Manual Capture** for each app.
+4. Review captures in the library, then select the frames you want to export.
+
+The menu also includes a **Launch at Login** toggle and controls for pausing or starting capture without opening the library.
+
+## Privacy and storage
+
+Captures stay on your Mac. By default they are stored under `~/Library/Application Support/ElapseRecorder/Captures`; you can choose another folder in Storage Management. The app's configured network connection is the Sparkle update feed hosted on GitHub Releases.
+
+Window captures can contain private text, account details, notifications, or other sensitive material. Whitelist only apps you intend to record, review the capture location, and use the retention and deletion controls when needed.
+
+Screen Recording permission is required. Elapse Recorder may also request Accessibility access to distinguish visible windows from windows stowed by Stage Manager; capture still works without that optional permission.
 
 ## Requirements
 
 - macOS 15.7 or later
-- **Screen Recording permission** (System Settings → Privacy & Security → Screen & System Audio Recording)
+- Screen Recording permission (System Settings → Privacy & Security → Screen & System Audio Recording)
 
-## Install & Run
+## Install
 
-1. Download the latest ZIP from the [GitHub Releases](https://github.com/deltaiota/ElapseRecorder/releases/latest) page.
+1. Download the latest ZIP from [GitHub Releases](https://github.com/deltaiota/ElapseRecorder/releases/latest).
 2. Extract `Elapse Recorder.app` and move it to `/Applications`.
-3. On first launch, right-click the app and choose **Open.** If macOS still blocks it, approve Elapse Recorder under System Settings → Privacy & Security and open it again.
+3. For the first launch, right-click the app and choose **Open**. If macOS still blocks it, allow Elapse Recorder in System Settings → Privacy & Security, then open it again.
 
 > [!NOTE]
 >
-> Official releases are signed with a free Apple Development certificate and authenticated by Sparkle EdDSA, but they are not notarized. macOS may still require first-launch approval through Finder or Privacy & Security.
+> Releases are signed with a free Apple Development certificate and updates are authenticated with Sparkle EdDSA. They are not notarized, so macOS may require manual approval on first launch.
 
-## Building
+## Build from source
+
+The release workflow uses Xcode 26.3 and Swift 6.2. Use a toolchain that can compile the locked dependencies and Icon Composer assets.
 
 ```sh
 # Build
@@ -66,17 +82,17 @@ xcodebuild test -project ElapseRecorder.xcodeproj -scheme ElapseRecorder \
   -skipMacroValidation -skipPackagePluginValidation -quiet
 ```
 
-You can also open `ElapseRecorder.xcodeproj` directly in Xcode.
+You can also open `ElapseRecorder.xcodeproj` in Xcode.
 
-## Architecture
+## Project layout
 
-Elapse Recorder is built with **SwiftUI** and **[The Composable Architecture](https://github.com/pointfreeco/swift-composable-architecture).** Its backend uses **GRDB/SQLite** for indexed metadata, a durable image spool, and AVFoundation-verified HEVC video segments. Live system APIs—including ScreenCaptureKit, NSWorkspace events, the filesystem, and media encoding—remain behind dependency clients.
+Elapse Recorder uses SwiftUI and [The Composable Architecture](https://github.com/pointfreeco/swift-composable-architecture). GRDB/SQLite stores indexed metadata, while captures move through a durable image spool into AVFoundation-verified HEVC segments. ScreenCaptureKit, workspace events, storage, and media encoding are isolated behind dependency clients.
 
-- `Backend/`: recording service, monotonic scheduler, GRDB database, storage coordinator, recovery, maintenance, and streaming library
-- `Domain/`: value types and capture/window-filtering rules
-- `Dependencies/`: TCA dependency clients and live system implementations
-- `Persistence/`: GRDB persistence operations and database models
+- `Backend/`: recording, scheduling, storage, recovery, and library services
+- `Domain/`: capture, window, storage, and export models
+- `Dependencies/`: system-facing dependency clients
+- `Persistence/`: GRDB operations and database models
 - `Features/`: TCA reducers
-- `Views/`: SwiftUI views
+- `Views/`: SwiftUI interface
 
-Built with [The Composable Architecture](https://github.com/pointfreeco/swift-composable-architecture), [Defaults](https://github.com/sindresorhus/Defaults), [TranslateKit](https://github.com/FlineDev/TranslateKit), [SFSafeSymbols](https://github.com/SFSafeSymbols/SFSafeSymbols), [LogOutLoud](https://github.com/Aeastr/LogOutLoud), and [LaunchAtLogin-Modern](https://github.com/sindresorhus/LaunchAtLogin-Modern).
+Major dependencies include [The Composable Architecture](https://github.com/pointfreeco/swift-composable-architecture), [Defaults](https://github.com/sindresorhus/Defaults), [TranslateKit](https://github.com/FlineDev/TranslateKit), [SFSafeSymbols](https://github.com/SFSafeSymbols/SFSafeSymbols), [LogOutLoud](https://github.com/Aeastr/LogOutLoud), and [LaunchAtLogin-Modern](https://github.com/sindresorhus/LaunchAtLogin-Modern).

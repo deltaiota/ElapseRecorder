@@ -24,7 +24,7 @@
 
 Elapse Recorder is a native macOS menu bar app that takes periodic snapshots of selected application windows. It turns long drawing, coding, and 3D work sessions into timelapse videos without recording the whole screen continuously.
 
-## What it does
+## What It Does
 
 - **Records selected apps:** Add applications to the whitelist, set an interval from 1 second to 1 hour, and choose automatic or manual capture. Automatic capture follows the target app's lifetime; apps that are already open are detected at launch.
 - **Keeps windows organized:** Each capturable window is recorded separately. One uninterrupted app run becomes a session, with stable window numbers and a history of title changes. Minimized, off-screen, and zero-size windows are skipped.
@@ -33,7 +33,7 @@ Elapse Recorder is a native macOS menu bar app that takes periodic snapshots of 
 - **Manages disk use:** New frames are written as HEIC or PNG, then compacted into verified HEVC segments in the background. Compaction yields to monitored foreground apps and adapts to CPU load. Optional age, size, and frame-count limits remove the oldest completed sessions first.
 - **Recovers from storage problems:** Recording pauses when the capture folder cannot be written and resumes after it becomes available again. Interrupted compaction keeps its source frames for recovery.
 
-## Getting started
+## Getting Started
 
 1. Grant Screen Recording access when prompted.
 2. Open the library from the menu bar and add the applications you want to record.
@@ -42,7 +42,7 @@ Elapse Recorder is a native macOS menu bar app that takes periodic snapshots of 
 
 The menu also includes a **Launch at Login** toggle and controls for pausing or starting capture without opening the library.
 
-## Privacy and storage
+## Privacy and Storage
 
 Captures stay on your Mac. By default they are stored under `~/Library/Application Support/ElapseRecorder/Captures`; you can choose another folder in Storage Management. The app's configured network connection is the Sparkle update feed hosted on GitHub Releases.
 
@@ -65,7 +65,7 @@ Screen Recording permission is required. Elapse Recorder may also request Access
 >
 > Releases are signed with a free Apple Development certificate and updates are authenticated with Sparkle EdDSA. They are not notarized, so macOS may require manual approval on first launch.
 
-## Build from source
+## Build from Source
 
 The release workflow uses Xcode 26.3 and Swift 6.2. Use a toolchain that can compile the locked dependencies and Icon Composer assets.
 
@@ -84,7 +84,7 @@ xcodebuild test -project ElapseRecorder.xcodeproj -scheme ElapseRecorder \
 
 You can also open `ElapseRecorder.xcodeproj` in Xcode.
 
-## Project layout
+## Project Layout
 
 Elapse Recorder uses SwiftUI and [The Composable Architecture](https://github.com/pointfreeco/swift-composable-architecture). GRDB/SQLite stores indexed metadata, while captures move through a durable image spool into AVFoundation-verified HEVC segments. ScreenCaptureKit, workspace events, storage, and media encoding are isolated behind dependency clients.
 

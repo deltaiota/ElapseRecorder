@@ -97,25 +97,11 @@ extension ExportPanelClient: DependencyKey {
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
 
-        let accessory = NSHostingView(rootView: AnyView(EmptyView()))
-        accessory.rootView = AnyView(
-            ExportOptionsAccessory(
-                model: model,
-                onContainerChange: { [weak panel] container in
-                    panel?.allowedContentTypes = [container.contentType]
-                },
-                onContentSizeChange: { [weak accessory] size in
-                    // The save panel sizes itself from the accessory's frame, so grow/shrink the
-                    // hosting view as the SwiftUI content changes height (e.g. expanding the
-                    // Advanced disclosure or the trim fields) instead of clipping it.
-                    guard let accessory else { return }
-                    let newSize = NSSize(width: size.width, height: size.height)
-                    if accessory.frame.size != newSize {
-                        accessory.setFrameSize(newSize)
-                    }
-                }
-            )
-        )
+        // NSSavePanel observes the accessory frame. Size it once; resizing from a SwiftUI
+        // layout callback can leave the panel clipping the top row after a disclosure changes.
+        let accessory = NSHostingView(rootView: ExportOptionsAccessory(model: model) { [weak panel] container in
+            panel?.allowedContentTypes = [container.contentType]
+        })
         accessory.setFrameSize(accessory.fittingSize)
         panel.accessoryView = accessory
 
@@ -130,7 +116,7 @@ extension ExportPanelClient: DependencyKey {
         }
 
         guard response == .OK, let url = panel.url else { return nil }
-        return ExportSelection(destinationURL: url, options: model.options)
+        return model.selection(destinationURL: url)
     }
 
     @MainActor

@@ -150,14 +150,50 @@ final class ViewerFeatureExportTests: XCTestCase {
         }
     }
 
-    // MARK: - Storage management (Phase 2)
+    @MainActor
+    func testExportEstimateTrimsBeforeFilteringAndKeepsUnknownHashes() {
+        let model = ExportAccessoryModel(frameHashes: [1, 1, 255, 255, 1, 0, 1, 0, 0])
+        model.skipSimilarFrames = true
+        model.trimEnabled = true
+        model.trimStart = 1
+        model.trimEnd = 4
+        model.interpolationFrames = 2
+        model.fpsChoice = .targetDuration
+        model.targetDurationSeconds = 1
+        XCTAssertEqual(model.estimate.frameCount, 7) // 1, 255, 1 and two dissolves per gap.
+        XCTAssertEqual(model.estimate.framesPerSecond, 7)
 
-    func testExportFrameFilterDropsSimilarKeepsUnknownHashes() {
-        // 1 vs 255 differ by 7 bits (> threshold 4) → kept; equal hashes dropped.
-        XCTAssertEqual(ExportFrameFilter.keptIndices(hashes: [1, 1, 255, 255, 1]), [0, 2, 4])
-        // Unknown hashes (0) are always kept so old libraries aren't thinned.
-        XCTAssertEqual(ExportFrameFilter.keptIndices(hashes: [0, 0, 0]), [0, 1, 2])
-        XCTAssertEqual(ExportFrameFilter.keptIndices(hashes: []), [])
+        model.trimEnd = 8
+        XCTAssertEqual(model.estimate.frameCount, 19) // Unknown hashes also break the comparison chain.
+        model.trimStart = 12
+        model.trimEnd = 2
+        XCTAssertEqual(model.estimate.frameCount, 1)
+        XCTAssertEqual(model.selection(destinationURL: URL(filePath: "/tmp/out.mp4")).options.trimRange, 8 ... 8)
+    }
+
+    func testExportIgnoresMissingFilesOutsideTrimAndFiltersResolvedZeroHashes() async throws {
+        let hashes: [UInt64] = [0, 0, 0, 255, 0]
+        let frames = hashes.enumerated().map { index, hash in
+            ExportFrame(url: URL(filePath: "/tmp/\(index).heic"), perceptualHash: hash)
+        }
+        let source = TimelapseExportRequest(
+            frames: frames, destinationURL: URL(filePath: "/tmp/out.mp4"), codec: .h264,
+            container: .mp4, framesPerSecond: 24, interpolationFrames: 0
+        ).source
+        let options = ExportOptions(
+            codec: .h264, container: .mp4, framesPerSecond: 24, interpolationFrames: 0,
+            trimRange: 1 ... 3, skipSimilarFrames: true
+        )
+        let selected = try await ExportFrameStreams.filtered(source: source, storedHashes: hashes, options: options) { frame in
+            guard frame == frames[1] || frame == frames[2] else { throw TimelapseExportError.unreadableImage(frame.url) }
+            return 0
+        }
+        XCTAssertEqual(selected.count, 2)
+        for _ in 0 ..< 2 {
+            var output: [ExportFrame] = []
+            for try await frame in selected.stream() { output.append(frame) }
+            XCTAssertEqual(output, [frames[1], frames[3]])
+        }
     }
 
     @MainActor
@@ -226,10 +262,13 @@ final class ViewerFeatureExportTests: XCTestCase {
                 videoPTSTimescale: 30
             )
         }
-        let options = ExportOptions(
-            codec: .h264, container: .mp4, framesPerSecond: 24, interpolationFrames: 0,
-            skipSimilarFrames: true
-        )
+        let model = ExportAccessoryModel(frameHashes: frames.map(\.perceptualHash))
+        model.skipSimilarFrames = true
+        model.interpolationFrames = 1
+        model.fpsChoice = .targetDuration
+        model.targetDurationSeconds = 1
+        let selection = model.selection(destinationURL: URL(filePath: "/tmp/out.mp4"))
+        XCTAssertEqual(selection.options.framesPerSecond, 9)
         let hashes = LockIsolated<[UInt64]>([1, 1, 255, 255, 1])
         let encodedFrames = LockIsolated<[ExportFrame]>([])
 
@@ -237,15 +276,15 @@ final class ViewerFeatureExportTests: XCTestCase {
             ViewerFeature()
         } withDependencies: {
             $0.date = .constant(Date(timeIntervalSince1970: 0))
-            $0.exportPanelClient.present = { _, _ in
-                ExportSelection(destinationURL: URL(filePath: "/tmp/out.mp4"), options: options)
-            }
+            $0.exportPanelClient.present = { _, _ in selection }
             $0.thumbnailClient.thumbnail = { _, _ in Self.makeImage() }
             $0.perceptualHashClient.hash = { _ in
                 hashes.withValue { $0.removeFirst() }
             }
             $0.timelapseExportClient.export = { request in
-                AsyncThrowingStream { continuation in
+                XCTAssertEqual(request.framesPerSecond, 5) // Three kept frames plus two dissolves in one second.
+                XCTAssertEqual(request.outputFrameCount, 5)
+                return AsyncThrowingStream { continuation in
                     Task {
                         do {
                             var streamedFrames: [ExportFrame] = []

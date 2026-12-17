@@ -1,5 +1,4 @@
 import SwiftUI
-import TranslateKit
 
 /// Shared state for the export save-panel accessory. A reference type so the AppKit save
 /// panel can read the final choices back after the SwiftUI accessory has mutated them.
@@ -73,110 +72,87 @@ final class ExportAccessoryModel {
         return lower ... upper
     }
 
-    /// Source-frame hashes after applying the trim range.
-    private var trimmedHashes: [UInt64] {
-        guard frameCount > 0 else { return [] }
-        if let range = resolvedTrimRange {
-            return Array(frameHashes[range])
-        }
-        return frameHashes
+    private var estimatedSourceCount: Int {
+        let range = resolvedTrimRange.map { Range($0) } ?? frameHashes.indices
+        guard skipSimilarFrames else { return range.count }
+        var filter = ExportFrameFilter()
+        // A stored zero means "unknown". Only the export can resolve it from the image.
+        return frameHashes[range].count { filter.shouldKeep($0 == 0 ? nil : $0) }
     }
 
-    /// Number of source frames that survive trim + optional near-duplicate filtering.
-    var effectiveSourceCount: Int {
-        let hashes = trimmedHashes
-        return skipSimilarFrames ? ExportFrameFilter.keptIndices(hashes: hashes).count : hashes.count
-    }
-
-    var resolvedInterpolationFrames: Int {
+    private var resolvedInterpolationFrames: Int {
         min(Self.maxInterpolationFrames, max(0, interpolationFrames))
     }
 
-    /// Total frames the export will emit: one per surviving screenshot plus the crossfades.
-    var estimatedFrameCount: Int {
-        let count = effectiveSourceCount
-        guard count > 1 else { return max(0, count) }
-        return count + (count - 1) * resolvedInterpolationFrames
-    }
-
-    var resolvedFramesPerSecond: Int {
+    private var fixedFrameRate: Int? {
         switch fpsChoice {
-        case let .preset(value):
-            return value
-        case .custom:
-            return min(240, max(1, customFPS))
-        case .targetDuration:
-            let seconds = max(0.1, targetDurationSeconds)
-            return min(240, max(1, Int((Double(estimatedFrameCount) / seconds).rounded())))
+        case let .preset(value): value
+        case .custom: min(240, max(1, customFPS))
+        case .targetDuration: nil
         }
     }
 
-    var estimatedDuration: Duration {
-        guard resolvedFramesPerSecond > 0 else { return .zero }
-        return .seconds(Double(estimatedFrameCount) / Double(resolvedFramesPerSecond))
+    var estimate: (frameCount: Int, framesPerSecond: Int) {
+        let count = TimelapseExportRequest.outputFrameCount(
+            sourceFrames: estimatedSourceCount,
+            interpolationFrames: resolvedInterpolationFrames
+        )
+        let rate = fixedFrameRate ?? ExportSelection.frameRate(outputFrames: count, targetSeconds: targetDurationSeconds)
+        return (count, rate)
     }
 
-    var options: ExportOptions {
-        ExportOptions(
+    func selection(destinationURL: URL) -> ExportSelection {
+        let options = ExportOptions(
             codec: codec,
             container: container,
-            framesPerSecond: resolvedFramesPerSecond,
+            framesPerSecond: fixedFrameRate ?? estimate.framesPerSecond,
             interpolationFrames: resolvedInterpolationFrames,
             maxOutputDimension: resolutionCap == 0 ? nil : resolutionCap,
             timestampOverlay: showsTimestamp,
             trimRange: resolvedTrimRange,
             skipSimilarFrames: skipSimilarFrames
         )
+        return ExportSelection(
+            destinationURL: destinationURL,
+            options: options,
+            targetDurationSeconds: fpsChoice == .targetDuration ? targetDurationSeconds : nil
+        )
     }
 }
 
-/// SwiftUI options shown as the accessory view of the export save panel: a codec picker
-/// beside an inline container (file extension) picker, and a frame rate picker whose Custom
-/// option reveals a numeric field.
 struct ExportOptionsAccessory: View {
     @Bindable var model: ExportAccessoryModel
     var onContainerChange: (TimelapseVideoContainer) -> Void
-    var onContentSizeChange: (CGSize) -> Void = { _ in }
-
-    @State private var showsAdvanced = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                 formatRow()
                 frameRateRow()
-                interpolationRow()
+                if model.frameCount > 1 {
+                    interpolationRow()
+                }
+                resolutionRow()
             }
 
-            DisclosureGroup(isExpanded: $showsAdvanced) {
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
-                    resolutionRow()
-                    timestampRow()
-                    framesRow()
-                }
-                .padding(.top, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } label: {
-                Text("Advanced")
-                    .font(.callout)
+            Toggle("Show capture time", isOn: $model.showsTimestamp)
+                .help("Burn each frame's capture time into the corner of the video.")
+
+            if model.frameCount > 1 {
+                Toggle("Skip near-duplicate frames", isOn: $model.skipSimilarFrames)
+                    .help("Drop frames that barely changed from the previous kept frame. Originals are not deleted.")
+                trimRow()
             }
 
             Text(estimateText)
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(16)
-        .frame(width: 360)
+        .frame(width: 384, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGSize.self) { proxy in
-            proxy.size
-        } action: { size in
-            onContentSizeChange(size)
-        }
     }
 
-    @ViewBuilder
     private func formatRow() -> some View {
         GridRow {
             Text("Format")
@@ -210,7 +186,6 @@ struct ExportOptionsAccessory: View {
         }
     }
 
-    @ViewBuilder
     private func frameRateRow() -> some View {
         GridRow {
             Text("Frame Rate")
@@ -231,14 +206,14 @@ struct ExportOptionsAccessory: View {
 
                 if model.fpsChoice == .custom {
                     TextField("fps", value: $model.customFPS, format: .number)
-                        .frame(width: 56, height: 20)
+                        .frame(width: 56)
                         .multilineTextAlignment(.trailing)
                         .textFieldStyle(.roundedBorder)
                     Text("fps")
                         .foregroundStyle(.secondary)
                 } else if model.fpsChoice == .targetDuration {
                     TextField("seconds", value: $model.targetDurationSeconds, format: .number)
-                        .frame(width: 56, height: 20)
+                        .frame(width: 56)
                         .multilineTextAlignment(.trailing)
                         .textFieldStyle(.roundedBorder)
                     Text("sec")
@@ -248,10 +223,10 @@ struct ExportOptionsAccessory: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .fixedSize()
         }
     }
 
-    @ViewBuilder
     private func interpolationRow() -> some View {
         GridRow {
             Text("Interpolation")
@@ -268,7 +243,7 @@ struct ExportOptionsAccessory: View {
                         value: $model.interpolationFrames,
                         format: .number
                     )
-                    .frame(width: 44, height: 20)
+                    .frame(width: 44)
                     .multilineTextAlignment(.trailing)
                     .textFieldStyle(.roundedBorder)
                 }
@@ -281,7 +256,6 @@ struct ExportOptionsAccessory: View {
         }
     }
 
-    @ViewBuilder
     private func resolutionRow() -> some View {
         GridRow {
             Text("Resolution")
@@ -299,69 +273,38 @@ struct ExportOptionsAccessory: View {
         }
     }
 
-    @ViewBuilder
-    private func timestampRow() -> some View {
-        GridRow {
-            Text("Timestamp")
-                .gridColumnAlignment(.trailing)
-                .foregroundStyle(.secondary)
-
-            Toggle(isOn: $model.showsTimestamp) {
-                Text("Show capture time")
+    private func trimRow() -> some View {
+        HStack(spacing: 6) {
+            Toggle("Trim range", isOn: $model.trimEnabled)
+                .fixedSize()
+            HStack(spacing: 6) {
+                TextField("from", value: $model.trimStart, format: .number.grouping(.never))
+                    .frame(width: 68)
+                Text("to")
+                TextField("to", value: $model.trimEnd, format: .number.grouping(.never))
+                    .frame(width: 68)
+                Text("of \(model.frameCount)")
+                    .foregroundStyle(.secondary)
             }
-            .help("Burn each frame's capture time into the corner of the video.")
+            .multilineTextAlignment(.trailing)
+            .textFieldStyle(.roundedBorder)
+            .disabled(!model.trimEnabled)
         }
-    }
-
-    @ViewBuilder
-    private func framesRow() -> some View {
-        GridRow {
-            Text("Frames")
-                .gridColumnAlignment(.trailing)
-                .foregroundStyle(.secondary)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Toggle(isOn: $model.skipSimilarFrames) {
-                    Text("Skip near-duplicate frames")
-                }
-                .help("Drop frames that barely changed from the previous kept frame. Originals are not deleted.")
-
-                if model.frameCount > 1 {
-                    Toggle(isOn: $model.trimEnabled) {
-                        Text("Trim range")
-                    }
-
-                    if model.trimEnabled {
-                        HStack(spacing: 6) {
-                            TextField("from", value: $model.trimStart, format: .number)
-                                .frame(width: 60, height: 20)
-                                .multilineTextAlignment(.trailing)
-                                .textFieldStyle(.roundedBorder)
-                            Text("to")
-                                .foregroundStyle(.secondary)
-                            TextField("to", value: $model.trimEnd, format: .number)
-                                .frame(width: 60, height: 20)
-                                .multilineTextAlignment(.trailing)
-                                .textFieldStyle(.roundedBorder)
-                            Text("of \(model.frameCount)")
-                                .foregroundStyle(.secondary)
-                        }
-                        .help("Export only frames in this 0-based index range.")
-                    }
-                }
-            }
-        }
+        .help("Export only frames in this 0-based index range.")
     }
 
     private func resolutionLabel(_ cap: Int) -> String {
-        cap == 0 ? String(localized: "Full") : String(localized: "\(cap)p")
+        cap == 0 ? String(localized: "Full") : String(localized: "\(String(cap)) px")
     }
 
     private var estimateText: String {
-        let duration = model.estimatedDuration.formatted(
-            .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)
-        )
-        return #tk("Estimated length: \(duration) · \(model.estimatedFrameCount) frames")
+        let estimate = model.estimate
+        let time = Duration.seconds(Double(estimate.frameCount) / Double(estimate.framesPerSecond))
+        let duration = time < .seconds(1)
+            ? time.formatted(.units(allowed: [.milliseconds]))
+            : time.formatted(.units(maximumUnitCount: 2))
+        let frames = String(localized: "\(estimate.frameCount) frames")
+        return String(localized: "Estimated length: \(duration) · \(frames)")
     }
 }
 

@@ -48,4 +48,11 @@ nonisolated struct ExportOptions: Equatable {
 nonisolated struct ExportSelection: Equatable {
     var destinationURL: URL
     var options: ExportOptions
+    /// Missing hashes can reduce the final frame count after the save panel closes.
+    var targetDurationSeconds: Double?
+
+    static func frameRate(outputFrames: Int, targetSeconds: Double) -> Int {
+        let rate = Double(outputFrames) / max(0.1, targetSeconds)
+        return Int(min(240, max(1, rate.rounded())))
+    }
 }

@@ -28,6 +28,7 @@ extension ViewerFeature {
                     }
                     let selectedSource = try await ExportFrameStreams.filtered(
                         source: rawSource,
+                        storedHashes: hashes,
                         options: selection.options
                     ) { frame in
                         let image = try await thumbnail.thumbnail(frame.frameSource, 64)
@@ -38,17 +39,24 @@ extension ViewerFeature {
                         return
                     }
 
+                    var options = selection.options
+                    let outputFrames = TimelapseExportRequest.outputFrameCount(
+                        sourceFrames: selectedSource.count, interpolationFrames: options.interpolationFrames
+                    )
+                    if let seconds = selection.targetDurationSeconds {
+                        options.framesPerSecond = ExportSelection.frameRate(outputFrames: outputFrames, targetSeconds: seconds)
+                    }
                     let request = TimelapseExportRequest(
                         source: selectedSource,
                         destinationURL: selection.destinationURL,
-                        codec: selection.options.codec,
-                        container: selection.options.container,
-                        framesPerSecond: selection.options.framesPerSecond,
-                        interpolationFrames: selection.options.interpolationFrames,
-                        maxOutputDimension: selection.options.maxOutputDimension,
-                        timestampOverlay: selection.options.timestampOverlay
+                        codec: options.codec,
+                        container: options.container,
+                        framesPerSecond: options.framesPerSecond,
+                        interpolationFrames: options.interpolationFrames,
+                        maxOutputDimension: options.maxOutputDimension,
+                        timestampOverlay: options.timestampOverlay
                     )
-                    await send(.exportStarted(options: selection.options, totalFrames: request.outputFrameCount))
+                    await send(.exportStarted(options: options, totalFrames: outputFrames))
                     for try await progress in exporter.export(request) {
                         await send(.exportProgressed(progress))
                     }

@@ -4,6 +4,22 @@
     "" : {
 
     },
+    "%@ px" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ px"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@像素"
+          }
+        }
+      }
+    },
     "%lld" : {
       "localizations" : {
         "en" : {
@@ -137,6 +153,40 @@
         }
       }
     },
+    "%lld frames" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld frame"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld frames"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld帧"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld seconds" : {
       "localizations" : {
         "en" : {
@@ -167,22 +217,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "%lldp" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lldp"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lldp"
           }
         }
       }
@@ -319,7 +353,20 @@
       }
     },
     "About Elapse Recorder" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About Elapse Recorder"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关于Elapse Recorder"
+          }
+        }
+      }
     },
     "Active Sessions" : {
       "localizations" : {
@@ -381,22 +428,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已添加"
-          }
-        }
-      }
-    },
-    "Advanced" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Advanced"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "高级"
           }
         }
       }
@@ -1645,7 +1676,7 @@
         }
       }
     },
-    "DetailPaneView.window" : {
+    "DetailPaneView.SelectedWindowMenuTitle.window" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1789,6 +1820,22 @@
         }
       }
     },
+    "Estimated length: %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimated length: %1$@ · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预计时长：%1$@ · %2$@"
+          }
+        }
+      }
+    },
     "Estimating…" : {
       "localizations" : {
         "en" : {
@@ -1881,57 +1928,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在导出延时视频…"
-          }
-        }
-      }
-    },
-    "ExportOptionsAccessory.estimatedLengthDurationModelEstimatedFrameCountFrames" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estimated length: %1$@ · %2$lld frames"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "预计时长：%1$@ · %2$lld帧"
-          }
-        }
-      }
-    },
-    "ExportOptionsAccessory.modelInterpolationFramesCrossfadeFrames" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld crossfade frame"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld crossfade frames"
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld个交叉淡化帧"
-                }
-              }
-            }
           }
         }
       }
@@ -4073,22 +4069,6 @@
         }
       }
     },
-    "Timestamp" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Timestamp"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "时间戳"
-          }
-        }
-      }
-    },
     "to" : {
       "localizations" : {
         "en" : {
@@ -4187,7 +4167,7 @@
         }
       }
     },
-    "UnavailableCell.unavailableForFormatted" : {
+    "UnavailableCell.DurationText.unavailableForFormatted" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {

@@ -193,39 +193,37 @@ nonisolated extension ExportFrame {
     }
 }
 
-/// Builds the option-filtered export source and computes its exact count with the same streaming
-/// state machine. This preserves progress/output-count semantics without retaining frame records.
+/// The save panel reads stored hashes once. Both encoder passes replay the same trim and
+/// keep decisions, without retaining frame descriptors or decoding a trimmed-out image.
 nonisolated enum ExportFrameStreams {
     typealias MissingHashResolver = @Sendable (ExportFrame) async throws -> UInt64
 
     private actor SelectedFrameSource {
         private let source: ExportFrameStream
-        private let options: ExportOptions
-        private let resolvedHashes: [UInt64]
+        private let range: Range<Int>
+        private let keep: [Bool]
         private var iterator: AsyncThrowingStream<ExportFrame, Error>.Iterator?
         private var sourceIndex = 0
-        private var previousHash: UInt64?
 
-        init(source: ExportFrameStream, options: ExportOptions, resolvedHashes: [UInt64]) {
+        init(source: ExportFrameStream, range: Range<Int>, keep: [Bool]) {
             self.source = source
-            self.options = options
-            self.resolvedHashes = resolvedHashes
+            self.range = range
+            self.keep = keep
         }
 
         func next() async throws -> ExportFrame? {
             try Task.checkCancellation()
             var current = iterator ?? source.stream().makeAsyncIterator()
             defer { iterator = current }
-            while let frame = try await current.next() {
+            while sourceIndex < range.upperBound {
+                guard let frame = try await current.next() else {
+                    try Task.checkCancellation()
+                    throw TimelapseExportError.sourceChanged(expectedFrameCount: source.count, actualFrameCount: sourceIndex)
+                }
                 try Task.checkCancellation()
                 defer { sourceIndex += 1 }
-                guard ExportFrameStreams.shouldKeep(
-                    index: sourceIndex,
-                    options: options,
-                    hashes: resolvedHashes,
-                    previousHash: &previousHash
-                ) else { continue }
-                return frame
+                guard sourceIndex >= range.lowerBound else { continue }
+                if keep.isEmpty || keep[sourceIndex - range.lowerBound] { return frame }
             }
             return nil
         }
@@ -246,75 +244,47 @@ nonisolated enum ExportFrameStreams {
 
     static func filtered(
         source: ExportFrameStream,
+        storedHashes: [UInt64],
         options: ExportOptions,
-        resolveMissingHash: @escaping MissingHashResolver
+        resolveMissingHash: MissingHashResolver
     ) async throws -> ExportFrameStream {
         guard options.skipSimilarFrames || options.trimRange != nil else { return source }
-        var resolvedHashes: [UInt64] = []
-        if options.skipSimilarFrames {
-            resolvedHashes.reserveCapacity(source.count)
-            for try await frame in source.stream() {
-                try resolvedHashes.append(
-                    frame.perceptualHash == 0
-                        ? await resolveMissingHash(frame)
-                        : frame.perceptualHash
-                )
-            }
-            try Task.checkCancellation()
-            guard resolvedHashes.count == source.count else {
-                throw TimelapseExportError.sourceChanged(expectedFrameCount: source.count, actualFrameCount: resolvedHashes.count)
-            }
-        }
-
-        let candidateCount = source.count
-        var previousHash: UInt64?
-        let selectedCount = (0 ..< candidateCount).reduce(into: 0) { count, index in
-            if shouldKeep(
-                index: index,
-                options: options,
-                hashes: resolvedHashes,
-                previousHash: &previousHash
-            ) {
-                count += 1
-            }
-        }
-        let immutableHashes = resolvedHashes
-
-        return ExportFrameStream(selection: source.selection, count: selectedCount) {
-            selectedFrames(source: source, options: options, resolvedHashes: immutableHashes)
+        let range = options.trimRange.map { Range($0).clamped(to: storedHashes.indices) } ?? storedHashes.indices
+        let keep = options.skipSimilarFrames
+            ? try await keepMask(source: source, hashes: storedHashes[range], resolveMissingHash: resolveMissingHash)
+            : []
+        let count = keep.isEmpty ? range.count : keep.count { $0 }
+        guard count != source.count else { return source }
+        return ExportFrameStream(selection: source.selection, count: count) {
+            let selected = SelectedFrameSource(source: source, range: range, keep: keep)
+            return AsyncThrowingStream(unfolding: { try await selected.next() })
         }
     }
 
-    private static func selectedFrames(
+    private static func keepMask(
         source: ExportFrameStream,
-        options: ExportOptions,
-        resolvedHashes: [UInt64]
-    ) -> AsyncThrowingStream<ExportFrame, Error> {
-        let selectedSource = SelectedFrameSource(
-            source: source,
-            options: options,
-            resolvedHashes: resolvedHashes
-        )
-        return AsyncThrowingStream(unfolding: {
-            try await selectedSource.next()
-        })
-    }
-
-    private static func shouldKeep(
-        index: Int,
-        options: ExportOptions,
-        hashes: [UInt64],
-        previousHash: inout UInt64?
-    ) -> Bool {
-        if let trim = options.trimRange, !trim.contains(index) { return false }
-        guard options.skipSimilarFrames, hashes.indices.contains(index) else { return true }
-        let hash = hashes[index]
-        if let previousHash,
-           PerceptualHash.distance(previousHash, hash) <= ExportFrameFilter.similarityThreshold
-        {
-            return false
+        hashes: ArraySlice<UInt64>,
+        resolveMissingHash: MissingHashResolver
+    ) async throws -> [Bool] {
+        var filter = ExportFrameFilter()
+        guard hashes.contains(0) else {
+            return hashes.map { filter.shouldKeep($0) }
         }
-        previousHash = hash
-        return true
+
+        var keep: [Bool] = []
+        keep.reserveCapacity(hashes.count)
+        var index = 0
+        for try await frame in source.stream() {
+            try Task.checkCancellation()
+            defer { index += 1 }
+            guard hashes.indices.contains(index) else { continue }
+            let hash = hashes[index] == 0 ? try await resolveMissingHash(frame) : hashes[index]
+            keep.append(filter.shouldKeep(hash))
+        }
+        try Task.checkCancellation()
+        guard index == source.count else {
+            throw TimelapseExportError.sourceChanged(expectedFrameCount: source.count, actualFrameCount: index)
+        }
+        return keep
     }
 }

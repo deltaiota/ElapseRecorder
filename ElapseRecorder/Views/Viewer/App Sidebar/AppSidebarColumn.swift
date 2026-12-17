@@ -87,22 +87,10 @@ struct AppSidebarColumn: View {
         AppSidebarRow(
             model: .init(
                 app: context.app,
-                whitelistConfig: context.whitelistConfig,
+                isWhitelisted: context.whitelistConfig != nil,
                 isRunning: context.isRunning,
-                isCapturing: context.isCapturing,
-                isPaused: captureConfiguration.pausedBundleIdentifiers.contains(context.app.id),
+                isCapturing: context.isCapturing && !captureConfiguration.pausedBundleIdentifiers.contains(context.app.id),
                 unavailableReason: context.unavailableReason
-            ),
-            actions: .init(
-                setAutoCaptureEnabled: { isEnabled in
-                    actions.setCaptureState(context.app, isEnabled)
-                },
-                startCapture: {
-                    actions.startCapture(context.app)
-                },
-                stopCapture: {
-                    actions.stopCapture(context.app)
-                }
             )
         )
         .tag(context.app.bundleIdentifier)

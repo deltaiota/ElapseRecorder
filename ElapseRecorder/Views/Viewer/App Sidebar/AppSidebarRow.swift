@@ -4,7 +4,6 @@ import TranslateKit
 
 struct AppSidebarRow: View {
     let model: Model
-    var actions = Actions()
 
     @State private var isShowingInfo = false
     @State private var isShowingCaptureUnavailableReason = false
@@ -17,26 +16,9 @@ struct AppSidebarRow: View {
         HStack {
             AppIconView(icon: identity.icon)
                 .frame(height: 32)
-                .opacity(model.iconOpacity)
-                .overlay(alignment: .center) {
-                    if let overlayAction {
-                        Button {
-                            perform(overlayAction)
-                        } label: {
-                            Image(systemSymbol: overlayAction.systemSymbol)
-                                .foregroundStyle(overlayAction.tint)
-                        }
-                        .buttonBorderShape(.circle)
-                        .buttonStyle(.plain)
-                        .imageScale(.large)
-                    }
-                }
+                .opacity(model.isRunning ? 1 : 0.45)
                 .fixedSize()
-                .onTapGesture {
-                    if let tapAction {
-                        perform(tapAction)
-                    }
-                }
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading) {
                 HStack(spacing: 5) {
@@ -44,6 +26,7 @@ struct AppSidebarRow: View {
                         Circle()
                             .fill(indicator.color)
                             .frame(width: 7, height: 7)
+                            .accessibilityLabel(Text(indicator.reason?.title ?? String(localized: "Capturing")))
                             .popover(isPresented: $isShowingCaptureUnavailableReason, arrowEdge: .trailing) {
                                 Text(indicator.reason?.title ?? "")
                                     .font(.caption)
@@ -76,6 +59,7 @@ struct AppSidebarRow: View {
             }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
+            .accessibilityLabel("Show app information")
             .help("Show app information")
             .popover(isPresented: $isShowingInfo, arrowEdge: .trailing) {
                 AppInfoView(app: model.app, identity: identity)
@@ -119,120 +103,17 @@ struct AppSidebarRow: View {
         return "\(seconds)s"
     }
 
-    private var overlayAction: CaptureAction? {
-        guard model.isRunning else {
-            return nil
-        }
-
-        return switch model.captureState {
-        case .auto(isRunning: _, isEnabled: false):
-            .resumeAuto
-        case .manual(isRunning: _, isCapturing: true):
-            .stopCapture
-        default:
-            nil
-        }
-    }
-
-    private var tapAction: CaptureAction? {
-        guard model.isRunning else {
-            return nil
-        }
-
-        return switch model.captureState {
-        case .auto(isRunning: _, isEnabled: true):
-            .pauseAuto
-        case .manual(isRunning: _, isCapturing: false):
-            .startCapture
-        default:
-            nil
-        }
-    }
-
-    private func perform(_ action: CaptureAction) {
-        switch action {
-        case .pauseAuto:
-            actions.setAutoCaptureEnabled(false)
-        case .resumeAuto:
-            actions.setAutoCaptureEnabled(true)
-        case .startCapture:
-            actions.startCapture()
-        case .stopCapture:
-            actions.stopCapture()
-        }
-    }
-
     struct Model {
         let app: AppCaptureSummary
-        let captureState: CaptureState
+        let isWhitelisted: Bool
+        let isRunning: Bool
+        let isCapturing: Bool
+        var unavailableReason: CaptureUnavailableReason?
 
-        init(
-            app: AppCaptureSummary,
-            whitelistConfig: WhitelistedAppConfig?,
-            isRunning: Bool,
-            isCapturing: Bool,
-            isPaused: Bool = false,
-            unavailableReason: CaptureUnavailableReason? = nil
-        ) {
-            self.app = app
-            captureIndicator = if let unavailableReason {
-                .unavailable(unavailableReason)
-            } else if isCapturing, !isPaused {
-                .capturing
-            } else {
-                nil
-            }
-
-            guard let whitelistConfig else {
-                captureState = .stale(isRunning: isRunning)
-                return
-            }
-
-            captureState = switch whitelistConfig.captureMode {
-            case .auto:
-                .auto(isRunning: isRunning, isEnabled: whitelistConfig.isEnabled)
-            case .manual:
-                .manual(isRunning: isRunning, isCapturing: isCapturing)
-            }
+        var captureIndicator: CaptureIndicator? {
+            if let unavailableReason { return .unavailable(unavailableReason) }
+            return isCapturing ? .capturing : nil
         }
-
-        let captureIndicator: CaptureIndicator?
-
-        var isWhitelisted: Bool {
-            if case .stale = captureState {
-                return false
-            }
-            return true
-        }
-
-        var isRunning: Bool {
-            switch captureState {
-            case let .stale(isRunning),
-                 let .auto(isRunning, _),
-                 let .manual(isRunning, _):
-                isRunning
-            }
-        }
-
-        var iconOpacity: CGFloat {
-            guard isRunning else {
-                return 0.45
-            }
-
-            return switch captureState {
-            case .auto(isRunning: _, isEnabled: false),
-                 .manual(isRunning: _, isCapturing: true):
-                0.45
-            default:
-                1
-            }
-        }
-    }
-
-    enum CaptureState {
-        case stale(isRunning: Bool)
-        case auto(isRunning: Bool, isEnabled: Bool)
-        case manual(isRunning: Bool, isCapturing: Bool)
     }
 
     enum CaptureIndicator: Equatable {
@@ -257,41 +138,6 @@ struct AppSidebarRow: View {
             }
         }
     }
-
-    struct Actions {
-        var setAutoCaptureEnabled: (Bool) -> Void = { _ in }
-        var startCapture: () -> Void = {}
-        var stopCapture: () -> Void = {}
-    }
-
-    private enum CaptureAction {
-        case pauseAuto
-        case resumeAuto
-        case startCapture
-        case stopCapture
-
-        var systemSymbol: SFSymbol {
-            switch self {
-            case .pauseAuto:
-                .pauseCircle
-            case .resumeAuto:
-                .playCircle
-            case .startCapture:
-                .recordCircle
-            case .stopCapture:
-                .stopCircle
-            }
-        }
-
-        var tint: Color {
-            switch self {
-            case .stopCapture:
-                .red
-            case .pauseAuto, .resumeAuto, .startCapture:
-                .primary
-            }
-        }
-    }
 }
 
 #Preview {
@@ -304,12 +150,7 @@ struct AppSidebarRow: View {
                 screenshotCount: 128,
                 lastCapturedAt: .now
             ),
-            whitelistConfig: .init(
-                bundleIdentifier: "com.apple.TextEdit",
-                displayName: "TextEdit",
-                captureInterval: 5,
-                isEnabled: true
-            ),
+            isWhitelisted: true,
             isRunning: true,
             isCapturing: false
         )

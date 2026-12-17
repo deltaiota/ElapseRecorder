@@ -1,13 +1,9 @@
 import Foundation
 
 /// The output file container/extension for an exported timelapse.
-nonisolated enum TimelapseVideoContainer: String, CaseIterable, Equatable, Identifiable, Codable {
+nonisolated enum TimelapseVideoContainer: String, Codable {
     case mp4
     case mov
-
-    var id: String {
-        rawValue
-    }
 
     var title: String {
         switch self {

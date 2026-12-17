@@ -151,7 +151,7 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
         await store.send(.bulkDeleteRequested(before: .distantFuture, bundleIdentifiers: []))
 
         var exporting = ViewerFeature.State()
-        exporting.isExporting = true
+        exporting.exportPhase = .choosingDestination
         let busy = TestStore(initialState: exporting) { ViewerFeature() }
         await busy.send(.captureLocationRequested(nil, moveExisting: true))
         await busy.send(.bulkDeleteRequested(before: .distantFuture, bundleIdentifiers: ["com.example.Draw"]))

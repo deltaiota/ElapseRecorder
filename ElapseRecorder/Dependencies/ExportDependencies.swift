@@ -2,6 +2,7 @@ import AppKit
 @preconcurrency import AVFoundation
 import ComposableArchitecture
 import CoreVideo
+import Defaults
 import Foundation
 import ImageIO
 import SwiftUI
@@ -47,12 +48,9 @@ nonisolated struct TimelapseExportClient {
     var export: @Sendable (_ request: TimelapseExportRequest) -> AsyncThrowingStream<TimelapseExportProgress, Error>
 }
 
-/// Presents the export save panel — with an accessory view for format and frame rate — and
-/// returns the chosen destination plus options. `frameHashes` are the perceptual hashes of the
-/// frames being exported (order matters), used to estimate length and to power the trim and
-/// near-duplicate options live in the accessory.
 nonisolated struct ExportPanelClient {
-    var present: @Sendable (_ suggestedName: String, _ frameHashes: [UInt64]) async -> ExportSelection?
+    var present: @Sendable (_ suggestedName: String, _ frameHashes: [UInt64], _ isSelection: Bool) async -> ExportSelection?
+    var remember: @Sendable (ExportPreset) -> Void
 }
 
 // MARK: - Live values
@@ -83,14 +81,16 @@ extension TimelapseExportClient: DependencyKey {
 }
 
 extension ExportPanelClient: DependencyKey {
-    static let liveValue = Self { suggestedName, frameHashes in
-        await present(suggestedName: suggestedName, frameHashes: frameHashes)
-    }
+    static let liveValue = Self(
+        present: { await present(suggestedName: $0, frameHashes: $1, isSelection: $2) },
+        remember: { Defaults[.lastExportPreset] = $0 }
+    )
 
     @MainActor
-    private static func present(suggestedName: String, frameHashes: [UInt64]) async -> ExportSelection? {
+    private static func present(suggestedName: String, frameHashes: [UInt64], isSelection: Bool) async -> ExportSelection? {
+        guard !Task.isCancelled else { return nil }
         let panel = NSSavePanel()
-        let model = ExportAccessoryModel(frameHashes: frameHashes)
+        let model = ExportAccessoryModel(frameHashes: frameHashes, isSelection: isSelection, preset: Defaults[.lastExportPreset])
 
         panel.allowedContentTypes = [model.container.contentType]
         panel.nameFieldStringValue = suggestedName
@@ -124,10 +124,13 @@ extension ExportPanelClient: DependencyKey {
         NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible }
     }
 
-    static let testValue = Self { _, _ in
-        reportIssue("ExportPanelClient.present is unimplemented")
-        return nil
-    }
+    static let testValue = Self(
+        present: { _, _, _ in
+            reportIssue("ExportPanelClient.present is unimplemented")
+            return nil
+        },
+        remember: { _ in reportIssue("ExportPanelClient.remember is unimplemented") }
+    )
 }
 
 extension DependencyValues {

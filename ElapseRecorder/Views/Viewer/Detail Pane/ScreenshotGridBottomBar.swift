@@ -7,6 +7,8 @@ struct ScreenshotGridBottomBar: View {
     var onJumpToLatest: () -> Void
     var isExportDisabled: Bool = false
     var averageInterval: TimeInterval?
+    var totalCount: Int
+    var selectedCount: Int
     var onExport: () -> Void
 
     @State private var shrinkAnimationTrigger = 0
@@ -17,28 +19,45 @@ struct ScreenshotGridBottomBar: View {
         VStack(spacing: 0) {
             Divider()
 
-            HStack(spacing: 8) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        navigation
-                        interval
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    navigation
+                    interval()
+                    Spacer(minLength: 0)
+                    exportButton
+                }
+                HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 6) {
                         navigation
-                        interval
+                        interval()
+                    }
+                    Spacer(minLength: 0)
+                    exportButton
+                }
+                VStack(spacing: 8) {
+                    navigation
+                    HStack {
+                        interval(compact: true)
+                        Spacer(minLength: 0)
+                        exportButton
                     }
                 }
-
-                Spacer(minLength: 0)
-
-                Button("Export…", action: onExport)
-                    .fixedSize()
-                    .disabled(isExportDisabled)
-                    .help("Export the shown screenshots as a timelapse video")
             }
             .padding(12)
         }
         .background(.bar)
+    }
+
+    private var exportButton: some View {
+        Button(exportTitle, action: onExport)
+            .fixedSize()
+            .disabled(isExportDisabled)
+    }
+
+    private var exportTitle: String {
+        if selectedCount > 0 { return String(localized: "Export \(selectedCount) Selected…") }
+        if totalCount > 0 { return String(localized: "Export All \(totalCount)…") }
+        return String(localized: "Export…")
     }
 
     private var navigation: some View {
@@ -56,6 +75,7 @@ struct ScreenshotGridBottomBar: View {
                 .foregroundStyle(.secondary)
                 .keyboardShortcut("-", modifiers: .command)
                 .disabled(gridItemSize.isAtMinimum)
+                .accessibilityLabel("Smaller thumbnails")
                 .help("Smaller thumbnails")
 
                 Slider(
@@ -66,6 +86,7 @@ struct ScreenshotGridBottomBar: View {
                     in: GridItemSize.minimum ... GridItemSize.maximum
                 )
                 .frame(minWidth: 64, idealWidth: 72, maxWidth: 110)
+                .accessibilityLabel("Thumbnail size")
 
                 Button {
                     gridItemSize = gridItemSize.steppedUp()
@@ -79,6 +100,7 @@ struct ScreenshotGridBottomBar: View {
                 .foregroundStyle(.secondary)
                 .keyboardShortcut("=", modifiers: .command)
                 .disabled(gridItemSize.isAtMaximum)
+                .accessibilityLabel("Larger thumbnails")
                 .help("Larger thumbnails")
             }
             .background {
@@ -104,11 +126,11 @@ struct ScreenshotGridBottomBar: View {
     }
 
     @ViewBuilder
-    private var interval: some View {
+    private func interval(compact: Bool = false) -> some View {
         if let averageInterval {
             Label {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("Average interval")
+                    if !compact { Text("Average interval") }
                     Text(averageInterval, format: .number.precision(.fractionLength(2)))
                         .monospacedDigit()
                     Text("s", comment: "Time unit suffix for seconds")
@@ -119,6 +141,8 @@ struct ScreenshotGridBottomBar: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize()
+            .accessibilityLabel("Average interval")
+            .accessibilityValue(Text(Duration.seconds(averageInterval).formatted(.units(allowed: [.milliseconds, .seconds]))))
             .help("Calculated from original capture timestamps and preserved after compaction.")
         }
     }
@@ -129,6 +153,8 @@ struct ScreenshotGridBottomBar: View {
         gridItemSize: .constant(.default),
         onJumpToLatest: {},
         averageInterval: 1.48,
+        totalCount: 501,
+        selectedCount: 0,
         onExport: {}
     )
     .frame(width: 520)

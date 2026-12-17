@@ -273,8 +273,7 @@ extension ViewerFeature {
 
             case let .exportSelectionRequested(selection):
                 guard !state.isExporting, state.storageOperation == nil else { return .none }
-                state.isExporting = true
-                state.exportStatus = nil
+                state.exportPhase = .preparing
                 let loader = FramePageLoader(persistence: persistence)
                 return exportEffect(suggestedName: state.exportSuggestedFileName) {
                     let snapshot = try await loader.snapshot(for: selection)
@@ -285,8 +284,7 @@ extension ViewerFeature {
 
             case let .exportTimelapseRequested(frames):
                 guard !frames.isEmpty, !state.isExporting, state.storageOperation == nil else { return .none }
-                state.isExporting = true
-                state.exportStatus = nil
+                state.exportPhase = .preparing
                 let source = ExportFrameStream(selection: .ids([]), count: frames.count) {
                     AsyncThrowingStream { continuation in
                         for frame in frames {
@@ -299,37 +297,36 @@ extension ViewerFeature {
 
             case .exportCancelButtonTapped:
                 guard state.isExporting else { return .none }
-                state.isExporting = false
-                state.exportStatus = nil
+                state.exportPhase = nil
                 return .cancel(id: CancelID.export)
 
+            case .exportPanelOpened:
+                state.exportPhase = .choosingDestination
+                return .none
+
+            case .exportPanelConfirmed:
+                state.exportPhase = .preparing
+                return .none
+
             case let .exportStarted(options, totalFrames):
-                state.exportStatus = TimelapseExportStatus(
-                    options: options,
-                    totalFrames: totalFrames,
-                    emittedFrames: 0,
-                    startedAt: date.now
-                )
+                state.exportPhase = .encoding(TimelapseExportStatus(
+                    options: options, totalFrames: totalFrames, emittedFrames: 0, startedAt: date.now
+                ))
                 return .none
 
             case let .exportProgressed(progress):
-                state.exportStatus?.emittedFrames = progress.emittedFrames
+                guard var status = state.exportStatus else { return .none }
+                status.emittedFrames = progress.emittedFrames
+                state.exportPhase = .encoding(status)
                 return .none
 
-            case .exportCompleted:
-                state.isExporting = false
-                state.exportStatus = nil
+            case .exportCompleted, .exportCancelled:
+                state.exportPhase = nil
                 return .none
 
             case let .exportFailed(message):
-                state.isExporting = false
-                state.exportStatus = nil
+                state.exportPhase = nil
                 state.errorMessage = message
-                return .none
-
-            case .exportCancelled:
-                state.isExporting = false
-                state.exportStatus = nil
                 return .none
 
             case let .deleteSessionButtonTapped(session):

@@ -130,10 +130,10 @@ final class ViewerFeatureDeletionTests: XCTestCase {
         var state = ViewerFeature.State()
         state.sessions = [session]
         state.selectedSessionID = session.id
-        state.isExporting = true
+        state.exportPhase = .preparing
         let exporting = TestStore(initialState: state) { ViewerFeature() }
         await exporting.send(.deleteSelectedSessionButtonTapped)
-        state.isExporting = false
+        state.exportPhase = nil
         state.storageOperation = .movingCaptures(0.5)
         let moving = TestStore(initialState: state) { ViewerFeature() }
         await moving.send(.deleteSessionButtonTapped(session))

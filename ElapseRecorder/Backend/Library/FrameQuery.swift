@@ -113,4 +113,9 @@ nonisolated struct FrameQuerySnapshot: Equatable {
 nonisolated enum FrameSelection: Equatable, Hashable {
     case query(FrameQuery)
     case ids([UUID])
+
+    var isExplicit: Bool {
+        guard case let .ids(ids) = self else { return false }
+        return !ids.isEmpty
+    }
 }

@@ -20,6 +20,12 @@ struct ViewerFeature: Reducer {
         case failure(String)
     }
 
+    enum ExportPhase: Equatable {
+        case preparing
+        case choosingDestination
+        case encoding(TimelapseExportStatus)
+    }
+
     @ObservableState
     struct State: Equatable {
         var apps: [AppCaptureSummary] = []
@@ -50,12 +56,13 @@ struct ViewerFeature: Reducer {
         }
 
         var extractedPreview: QuickLookImage?
-        /// True from the moment an export is requested until it finishes/cancels — used to
-        /// guard re-entry and disable the Export button (covers the destination-picker phase).
-        var isExporting = false
-        /// Non-nil only while frames are actually being encoded; drives the progress sheet.
-        /// It stays nil during the AppKit save-panel phase so the two sheets never collide.
-        var exportStatus: TimelapseExportStatus?
+        var exportPhase: ExportPhase?
+        var isExporting: Bool { exportPhase != nil }
+        var exportStatus: TimelapseExportStatus? {
+            guard case let .encoding(status) = exportPhase else { return nil }
+            return status
+        }
+
         var storageOperation: StorageOperation?
         var storageFeedback: StorageFeedback?
         var isShowingFlatGallery = false
@@ -153,6 +160,8 @@ struct ViewerFeature: Reducer {
         /// Retained for direct callers with an already-bounded ad-hoc frame set.
         case exportTimelapseRequested(frames: [ExportFrame])
         case exportCancelButtonTapped
+        case exportPanelOpened
+        case exportPanelConfirmed
         case exportStarted(options: ExportOptions, totalFrames: Int)
         case exportProgressed(TimelapseExportProgress)
         case exportCompleted(URL)

@@ -171,13 +171,16 @@ struct DetailPaneView: View {
     }
 
     private func bottomBar() -> some View {
-        ScreenshotGridBottomBar(
+        let selection = store.exportSelection
+        return ScreenshotGridBottomBar(
             gridItemSize: $gridItemSize,
             onJumpToLatest: { store.send(.jumpToLatestRequested) },
-            isExportDisabled: exportSelection == nil || store.isExporting || store.storageOperation != nil,
+            isExportDisabled: selection == nil || store.isExporting || store.storageOperation != nil,
             averageInterval: store.averageScreenshotInterval,
+            totalCount: store.frameTotalCount,
+            selectedCount: selection?.isExplicit == true ? store.selectedScreenshotIDs.count : 0,
             onExport: {
-                guard let selection = exportSelection else { return }
+                guard let selection = store.exportSelection else { return }
                 store.send(.exportSelectionRequested(selection))
             }
         )
@@ -201,16 +204,6 @@ struct DetailPaneView: View {
         guard let current = store.quickLookURL else { return [] }
         let items = currentScreenshotURLs
         return items.contains(current) ? items : [current]
-    }
-
-    /// The reducer freezes an explicit selection in chronological order before paging changes.
-    private var exportSelection: FrameSelection? {
-        if store.selectedScreenshotIDs.count >= 2 {
-            guard case let .ids(ids) = store.cadenceSelection, ids.count == store.selectedScreenshotIDs.count else { return nil }
-            return .ids(ids)
-        }
-        guard store.frameTotalCount > 0, let query = store.frameQuery else { return nil }
-        return .query(query)
     }
 }
 

@@ -83,7 +83,7 @@ final class AppFeatureCaptureEventsTests: XCTestCase {
         XCTAssertEqual(deleted.value, [[app.id]])
         XCTAssertNil(store.state.viewer.storageOperation)
 
-        state.viewer.isExporting = true
+        state.viewer.exportPhase = .preparing
         let exporting = TestStore(initialState: state) { AppFeature() }
         await exporting.send(.deleteViewerAppButtonTapped(app))
     }

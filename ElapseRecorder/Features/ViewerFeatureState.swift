@@ -6,6 +6,17 @@ extension ViewerFeature.State {
         return sessions.first { $0.id == selectedSessionID }
     }
 
+    /// One selected screenshot is the preview cursor. Only a multi-selection narrows the
+    /// export, and its chronological IDs must remain intact across page changes.
+    var exportSelection: FrameSelection? {
+        if selectedScreenshotIDs.count >= 2 {
+            guard case let .ids(ids) = cadenceSelection, ids.count == selectedScreenshotIDs.count else { return nil }
+            return .ids(ids)
+        }
+        guard frameTotalCount > 0, let frameQuery else { return nil }
+        return .query(frameQuery)
+    }
+
     /// A friendly default file name for an exported timelapse, based on the current app and
     /// session selection.
     var exportSuggestedFileName: String {

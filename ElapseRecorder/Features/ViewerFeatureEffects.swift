@@ -17,15 +17,19 @@ extension ViewerFeature {
             await maintenance.withExportAccess {
                 do {
                     let rawSource = try await source()
+                    try Task.checkCancellation()
                     guard rawSource.count > 0 else {
                         await send(.exportCancelled)
                         return
                     }
                     let hashes = try await ExportFrameStreams.storedHashes(in: rawSource)
-                    guard let selection = await panel.present(suggestedName, hashes) else {
+                    await send(.exportPanelOpened)
+                    guard let selection = await panel.present(suggestedName, hashes, rawSource.selection.isExplicit) else {
                         await send(.exportCancelled)
                         return
                     }
+                    try Task.checkCancellation()
+                    await send(.exportPanelConfirmed)
                     let selectedSource = try await ExportFrameStreams.filtered(
                         source: rawSource,
                         storedHashes: hashes,
@@ -34,6 +38,7 @@ extension ViewerFeature {
                         let image = try await thumbnail.thumbnail(frame.frameSource, 64)
                         return perceptualHash.hash(CapturedImage(cgImage: image))
                     }
+                    try Task.checkCancellation()
                     guard selectedSource.count > 0 else {
                         await send(.exportCancelled)
                         return
@@ -61,6 +66,7 @@ extension ViewerFeature {
                         await send(.exportProgressed(progress))
                     }
                     try Task.checkCancellation()
+                    panel.remember(ExportPreset(options: options, targetDurationSeconds: selection.targetDurationSeconds))
                     await send(.exportCompleted(selection.destinationURL))
                     await fileReveal.reveal(selection.destinationURL)
                 } catch is CancellationError {

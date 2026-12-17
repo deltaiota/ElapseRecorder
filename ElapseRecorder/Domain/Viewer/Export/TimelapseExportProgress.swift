@@ -1,7 +1,9 @@
 import Foundation
 
-/// A progress update streamed from the timelapse encoder while it writes frames.
+/// A progress update from the timelapse encoder while it writes frames.
 nonisolated struct TimelapseExportProgress: Equatable {
+    typealias Handler = @Sendable (TimelapseExportProgress) async -> Void
+
     var emittedFrames: Int
     var totalFrames: Int
 

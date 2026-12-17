@@ -75,6 +75,36 @@ final class TimelapseEncoderTests: XCTestCase {
         }
     }
 
+    func testCancellingLiveExportDuringProgressDoesNotPublishMovie() async throws {
+        try await withTemporaryDirectory { directory in
+            let frame = try Self.writeFrame(named: "frame.png", color: .init(red: 1, green: 0, blue: 0, alpha: 1), in: directory)
+            let originalEntries = try Self.entryNames(in: directory)
+            let request = TimelapseExportRequest(
+                frames: [frame, frame], destinationURL: directory.appending(path: "cancelled.mp4"),
+                codec: .h264, container: .mp4, framesPerSecond: 30, interpolationFrames: 0
+            )
+            let started = expectation(description: "First frame written")
+            let gate = AsyncStream<Void>.makeStream()
+            let export = Task {
+                try await TimelapseExportClient.liveValue.export(request) { update in
+                    guard update.emittedFrames == 1 else { return }
+                    started.fulfill()
+                    // Keep the writer mid-export until the caller cancels, regardless of encoder speed.
+                    for await _ in gate.stream {}
+                }
+            }
+            await fulfillment(of: [started], timeout: 2)
+            export.cancel()
+            gate.continuation.finish()
+            do {
+                try await export.value
+                XCTFail("A cancelled export completed")
+            } catch is CancellationError {
+                XCTAssertEqual(try Self.entryNames(in: directory), originalEntries)
+            }
+        }
+    }
+
     func testCancelledOverwritePreservesExistingVideoAndLeavesNoPartialFile() async throws {
         try await withTemporaryDirectory { directory in
             let frame = try Self.writeFrame(named: "frame.png", color: .init(red: 1, green: 0, blue: 0, alpha: 1), in: directory)

@@ -9,9 +9,11 @@ import Foundation
 /// Offline AVFoundation timelapse encoder. Frames are letterboxed onto a canvas sized to
 /// the largest frame, so windows that resize mid-session don't distort or crop.
 nonisolated enum TimelapseEncoder {
+    /// Run off the caller's actor but in its task so cancellation reaches the writer before publication.
+    @concurrent
     static func encode(
         _ request: TimelapseExportRequest,
-        progress: @escaping @Sendable (TimelapseExportProgress) -> Void
+        progress: @escaping TimelapseExportProgress.Handler
     ) async throws {
         guard request.source.count > 0 else { throw TimelapseExportError.noFrames }
         try Task.checkCancellation()
@@ -51,7 +53,7 @@ nonisolated enum TimelapseEncoder {
         request: TimelapseExportRequest,
         outputURL: URL,
         canvas: CGSize,
-        progress: @escaping @Sendable (TimelapseExportProgress) -> Void
+        progress: @escaping TimelapseExportProgress.Handler
     ) throws -> EncodingContext {
         let writer = try AVAssetWriter(outputURL: outputURL, fileType: request.container.avFileType)
         let frameRate = CMTimeScale(max(1, request.framesPerSecond))
@@ -154,9 +156,9 @@ nonisolated enum TimelapseEncoder {
         let canvas: CGSize
         let frameDuration: CMTime
         let outputFrameCount: Int
-        let reportStride: Int
-        let progress: @Sendable (TimelapseExportProgress) -> Void
+        let progress: TimelapseExportProgress.Handler
         var emitted = 0
+        private var nextProgress = ContinuousClock.now
         private var videoFormat: CMVideoFormatDescription?
 
         init(
@@ -165,7 +167,7 @@ nonisolated enum TimelapseEncoder {
             adaptor: AVAssetWriterInputPixelBufferAdaptor,
             canvas: CGSize,
             outputFrameCount: Int,
-            progress: @escaping @Sendable (TimelapseExportProgress) -> Void
+            progress: @escaping TimelapseExportProgress.Handler
         ) {
             self.writer = writer
             self.input = input
@@ -173,7 +175,6 @@ nonisolated enum TimelapseEncoder {
             self.canvas = canvas
             frameDuration = CMTime(value: 1, timescale: input.mediaTimeScale)
             self.outputFrameCount = outputFrameCount
-            reportStride = max(1, outputFrameCount / 500)
             self.progress = progress
         }
 
@@ -206,8 +207,11 @@ nonisolated enum TimelapseEncoder {
                 throw TimelapseExportError.encodingFailed(writer.error?.localizedDescription ?? "frame append failed")
             }
             emitted += 1
-            if emitted % reportStride == 0 || emitted == outputFrameCount {
-                progress(TimelapseExportProgress(emittedFrames: emitted, totalFrames: outputFrameCount))
+            // Report the first and last frame, but don't queue hundreds of stale UI updates.
+            let now = ContinuousClock.now
+            if emitted == outputFrameCount || now >= nextProgress {
+                nextProgress = now + .milliseconds(100)
+                await progress(TimelapseExportProgress(emittedFrames: emitted, totalFrames: outputFrameCount))
             }
             await Task.yield()
         }

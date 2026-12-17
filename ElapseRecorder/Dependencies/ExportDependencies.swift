@@ -45,7 +45,7 @@ extension TimelapseVideoContainer {
 
 /// Encodes screenshots into a timelapse video, reporting frame progress as it goes.
 nonisolated struct TimelapseExportClient {
-    var export: @Sendable (_ request: TimelapseExportRequest) -> AsyncThrowingStream<TimelapseExportProgress, Error>
+    var export: @Sendable (_ request: TimelapseExportRequest, _ progress: @escaping TimelapseExportProgress.Handler) async throws -> Void
 }
 
 nonisolated struct ExportPanelClient {
@@ -56,27 +56,13 @@ nonisolated struct ExportPanelClient {
 // MARK: - Live values
 
 extension TimelapseExportClient: DependencyKey {
-    static let liveValue = Self { request in
-        AsyncThrowingStream { continuation in
-            let task = Task.detached(priority: .userInitiated) {
-                do {
-                    try await TimelapseEncoder.encode(request) { progress in
-                        continuation.yield(progress)
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+    static let liveValue = Self { request, progress in
+        try await TimelapseEncoder.encode(request, progress: progress)
     }
 
-    static let testValue = Self { _ in
-        AsyncThrowingStream {
-            reportIssue("TimelapseExportClient.export is unimplemented")
-            $0.finish()
-        }
+    static let testValue = Self { _, _ in
+        reportIssue("TimelapseExportClient.export is unimplemented")
+        throw CancellationError()
     }
 }
 

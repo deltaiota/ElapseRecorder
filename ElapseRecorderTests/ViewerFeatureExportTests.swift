@@ -30,30 +30,18 @@ final class ViewerFeatureExportTests: XCTestCase {
                 return ExportSelection(destinationURL: destination, options: options)
             }
             $0.exportPanelClient.remember = { saved.setValue($0) }
-            $0.timelapseExportClient.export = { request in
-                AsyncThrowingStream { continuation in
-                    Task {
-                        do {
-                            var actualFrames: [ExportFrame] = []
-                            for try await frame in request.source.stream() {
-                                actualFrames.append(frame)
-                            }
-                            XCTAssertEqual(actualFrames, frames)
-                            XCTAssertEqual(request.destinationURL, destination)
-                            XCTAssertEqual(request.codec, .hevc)
-                            XCTAssertEqual(request.container, .mov)
-                            XCTAssertEqual(request.framesPerSecond, 35)
-                            XCTAssertNil(saved.value)
-                            XCTAssertEqual(request.interpolationFrames, 3)
-                            XCTAssertEqual(request.outputFrameCount, totalFrames)
-                            continuation.yield(TimelapseExportProgress(emittedFrames: 2, totalFrames: totalFrames))
-                            continuation.yield(TimelapseExportProgress(emittedFrames: 5, totalFrames: totalFrames))
-                            continuation.finish()
-                        } catch {
-                            continuation.finish(throwing: error)
-                        }
-                    }
-                }
+            $0.timelapseExportClient.export = { request, progress in
+                let actualFrames = try await request.source.stream().reduce(into: [ExportFrame]()) { $0.append($1) }
+                XCTAssertEqual(actualFrames, frames)
+                XCTAssertEqual(request.destinationURL, destination)
+                XCTAssertEqual(request.codec, .hevc)
+                XCTAssertEqual(request.container, .mov)
+                XCTAssertEqual(request.framesPerSecond, 35)
+                XCTAssertNil(saved.value)
+                XCTAssertEqual(request.interpolationFrames, 3)
+                XCTAssertEqual(request.outputFrameCount, totalFrames)
+                await progress(TimelapseExportProgress(emittedFrames: 2, totalFrames: totalFrames))
+                await progress(TimelapseExportProgress(emittedFrames: 5, totalFrames: totalFrames))
             }
             $0.fileRevealClient.reveal = { url in revealed.setValue(url) }
         }
@@ -125,13 +113,11 @@ final class ViewerFeatureExportTests: XCTestCase {
             $0.exportPanelClient.present = { _, _, _ in
                 ExportSelection(destinationURL: URL(filePath: "/tmp/out.mp4"), options: options)
             }
-            $0.timelapseExportClient.export = { _ in
-                AsyncThrowingStream { continuation in
-                    continuation.yield(TimelapseExportProgress(emittedFrames: 1, totalFrames: 2))
-                    // Stay open so the export is still in flight when we cancel it.
-                }
+            $0.timelapseExportClient.export = { _, progress in
+                await progress(TimelapseExportProgress(emittedFrames: 1, totalFrames: 2))
+                try await Task.never()
             }
-            $0.fileRevealClient.reveal = { _ in }
+            $0.fileRevealClient.reveal = { _ in XCTFail("Cancelled export was revealed") }
         }
 
         await store.send(.exportTimelapseRequested(frames: [
@@ -209,9 +195,7 @@ final class ViewerFeatureExportTests: XCTestCase {
             $0.exportPanelClient.present = { _, _, _ in
                 ExportSelection(destinationURL: URL(filePath: "/tmp/out.mp4"), options: .default)
             }
-            $0.timelapseExportClient.export = { _ in
-                AsyncThrowingStream { $0.finish(throwing: CocoaError(.fileWriteOutOfSpace)) }
-            }
+            $0.timelapseExportClient.export = { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
             $0.exportPanelClient.remember = { _ in XCTFail("A failed export replaced the preset") }
             $0.fileRevealClient.reveal = { _ in XCTFail("A failed export was revealed") }
         }
@@ -324,22 +308,9 @@ final class ViewerFeatureExportTests: XCTestCase {
             $0.exportPanelClient.present = { _, _, _ in
                 ExportSelection(destinationURL: URL(filePath: "/tmp/out.mp4"), options: options)
             }
-            $0.timelapseExportClient.export = { request in
-                AsyncThrowingStream { continuation in
-                    Task {
-                        do {
-                            var streamedFrames: [ExportFrame] = []
-                            for try await frame in request.source.stream() {
-                                streamedFrames.append(frame)
-                            }
-                            let collectedFrames = streamedFrames
-                            encodedFrames.setValue(collectedFrames)
-                            continuation.finish()
-                        } catch {
-                            continuation.finish(throwing: error)
-                        }
-                    }
-                }
+            $0.timelapseExportClient.export = { request, _ in
+                let collected = try await request.source.stream().reduce(into: [ExportFrame]()) { $0.append($1) }
+                encodedFrames.setValue(collected)
             }
             $0.fileRevealClient.reveal = { _ in }
         }
@@ -392,24 +363,11 @@ final class ViewerFeatureExportTests: XCTestCase {
             $0.perceptualHashClient.hash = { _ in
                 hashes.withValue { $0.removeFirst() }
             }
-            $0.timelapseExportClient.export = { request in
+            $0.timelapseExportClient.export = { request, _ in
                 XCTAssertEqual(request.framesPerSecond, 5) // Three kept frames plus two dissolves in one second.
                 XCTAssertEqual(request.outputFrameCount, 5)
-                return AsyncThrowingStream { continuation in
-                    Task {
-                        do {
-                            var streamedFrames: [ExportFrame] = []
-                            for try await frame in request.source.stream() {
-                                streamedFrames.append(frame)
-                            }
-                            let collectedFrames = streamedFrames
-                            encodedFrames.setValue(collectedFrames)
-                            continuation.finish()
-                        } catch {
-                            continuation.finish(throwing: error)
-                        }
-                    }
-                }
+                let collected = try await request.source.stream().reduce(into: [ExportFrame]()) { $0.append($1) }
+                encodedFrames.setValue(collected)
             }
             $0.fileRevealClient.reveal = { _ in }
         }

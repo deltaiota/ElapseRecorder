@@ -62,7 +62,7 @@ extension ViewerFeature {
                         timestampOverlay: options.timestampOverlay
                     )
                     await send(.exportStarted(options: options, totalFrames: outputFrames))
-                    for try await progress in exporter.export(request) {
+                    try await exporter.export(request) { progress in
                         await send(.exportProgressed(progress))
                     }
                     try Task.checkCancellation()

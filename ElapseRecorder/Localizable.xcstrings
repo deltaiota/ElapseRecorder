@@ -20,35 +20,18 @@
         }
       }
     },
-    "%lld" : {
+    "%lld / %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld"
+            "value" : "%lld / %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld"
-          }
-        }
-      }
-    },
-    "%lld / %lld" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld / %lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld / %lld"
+            "value" : "%1$lld / %2$@"
           }
         }
       }
@@ -103,40 +86,6 @@
         }
       }
     },
-    "%lld crossfade frames" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld crossfade frame"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld crossfade frames"
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld个交叉淡化帧"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld fps" : {
       "localizations" : {
         "en" : {
@@ -180,6 +129,74 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld帧"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld screenshots" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld screenshot"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld screenshots"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld张截图"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld selected screenshots" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld selected screenshot"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld selected screenshots"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "所选的%lld张截图"
                 }
               }
             }
@@ -352,6 +369,54 @@
         }
       }
     },
+    "About %@ left" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About %@ left"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预计剩余%@"
+          }
+        }
+      }
+    },
+    "About %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About %1$@ · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预计%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "About %@ · %@ · %lld fps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About %@ · %@ · %lld fps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预计%1$@ · %2$@ · %3$lld fps"
+          }
+        }
+      }
+    },
     "About Elapse Recorder" : {
       "localizations" : {
         "en" : {
@@ -444,6 +509,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每次会话结束后自动清理，优先删除最早的已结束会话。"
+          }
+        }
+      }
+    },
+    "All %lld screenshots" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "All %lld screenshot"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "All %lld screenshots"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "全部%lld张截图"
+                }
+              }
+            }
           }
         }
       }
@@ -722,6 +821,22 @@
         }
       }
     },
+    "By frame rate" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By frame rate"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按帧率"
+          }
+        }
+      }
+    },
     "Calculated from original capture timestamps and preserved after compaction." : {
       "localizations" : {
         "en" : {
@@ -894,6 +1009,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找不到捕获会话%@。"
+          }
+        }
+      }
+    },
+    "Capture unavailable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture unavailable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捕获中断"
           }
         }
       }
@@ -1206,22 +1337,6 @@
         }
       }
     },
-    "Codec" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codec"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "编解码器"
-          }
-        }
-      }
-    },
     "Compact" : {
       "localizations" : {
         "en" : {
@@ -1372,22 +1487,6 @@
         }
       }
     },
-    "Container" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Container"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "封装格式"
-          }
-        }
-      }
-    },
     "Copy Path" : {
       "localizations" : {
         "en" : {
@@ -1436,18 +1535,34 @@
         }
       }
     },
-    "crossfade frames" : {
+    "Crossfade" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "crossfade frames"
+            "value" : "Crossfade"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "个交叉淡化帧"
+            "value" : "交叉淡化"
+          }
+        }
+      }
+    },
+    "Crossfade frames" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crossfade frames"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交叉淡化帧数"
           }
         }
       }
@@ -1676,54 +1791,6 @@
         }
       }
     },
-    "DetailPaneView.SelectedWindowMenuTitle.window" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Window"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "窗口"
-          }
-        }
-      }
-    },
-    "DetailPaneView.WindowMenuTitle.windowWindowDisplayNumber" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Window %lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "窗口%lld"
-          }
-        }
-      }
-    },
-    "DetailPaneView.WindowMenuTitle.windowWindowDisplayNumberLabel" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Window %1$lld: %2$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "窗口%1$lld：%2$@"
-          }
-        }
-      }
-    },
     "Diagnostics" : {
       "localizations" : {
         "en" : {
@@ -1820,18 +1887,18 @@
         }
       }
     },
-    "Estimated length: %@ · %@" : {
+    "Entire Session" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estimated length: %1$@ · %2$@"
+            "value" : "Entire Session"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "预计时长：%1$@ · %2$@"
+            "value" : "整个会话"
           }
         }
       }
@@ -1868,34 +1935,34 @@
         }
       }
     },
-    "Export only frames in this 0-based index range." : {
+    "Export %lld Selected…" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Export only frames in this 0-based index range."
+            "value" : "Export %lld Selected…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅导出此范围内的帧（索引从0开始）。"
+            "value" : "导出所选%lld张…"
           }
         }
       }
     },
-    "Export the shown screenshots as a timelapse video" : {
+    "Export All %lld…" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Export the shown screenshots as a timelapse video"
+            "value" : "Export All %lld…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将显示的截图导出为延时视频"
+            "value" : "导出全部%lld张…"
           }
         }
       }
@@ -1932,6 +1999,38 @@
         }
       }
     },
+    "Finishing…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finishing…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在完成…"
+          }
+        }
+      }
+    },
+    "First screenshot" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First screenshot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "起始截图编号"
+          }
+        }
+      }
+    },
     "Format" : {
       "localizations" : {
         "en" : {
@@ -1964,22 +2063,6 @@
         }
       }
     },
-    "Frame Rate" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Frame Rate"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "帧率"
-          }
-        }
-      }
-    },
     "frames" : {
       "localizations" : {
         "en" : {
@@ -1996,50 +2079,18 @@
         }
       }
     },
-    "Frames" : {
+    "Frames per second" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Frames"
+            "value" : "Frames per second"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "帧数"
-          }
-        }
-      }
-    },
-    "from" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "from"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "起始"
-          }
-        }
-      }
-    },
-    "Full" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Full"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "原始"
+            "value" : "每秒帧数"
           }
         }
       }
@@ -2109,6 +2160,38 @@
         }
       }
     },
+    "Image Processing (%lld)…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image Processing (%lld)…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面处理（%lld）…"
+          }
+        }
+      }
+    },
+    "Image Processing…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image Processing…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面处理…"
+          }
+        }
+      }
+    },
     "Insert this many crossfaded frames between each screenshot for a smoother dissolve." : {
       "localizations" : {
         "en" : {
@@ -2157,22 +2240,6 @@
         }
       }
     },
-    "Interpolation" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Interpolation"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "插值"
-          }
-        }
-      }
-    },
     "Jump to latest" : {
       "localizations" : {
         "en" : {
@@ -2201,22 +2268,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳转到最新"
-          }
-        }
-      }
-    },
-    "Keep this window open until the export finishes." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep this window open until the export finishes."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在导出完成前请保持此窗口打开。"
           }
         }
       }
@@ -2282,6 +2333,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最近捕获"
+          }
+        }
+      }
+    },
+    "Last screenshot" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last screenshot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束截图编号"
           }
         }
       }
@@ -2832,6 +2899,38 @@
         }
       }
     },
+    "Open Window %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Window %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看窗口%lld"
+          }
+        }
+      }
+    },
+    "Original resolution" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original resolution"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原始分辨率"
+          }
+        }
+      }
+    },
     "Pause" : {
       "localizations" : {
         "en" : {
@@ -2892,6 +2991,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "PID %1$@ · 会话%2$@"
+          }
+        }
+      }
+    },
+    "Playback" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playback"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放速度"
+          }
+        }
+      }
+    },
+    "Preparing export…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing export…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在准备导出…"
           }
         }
       }
@@ -2973,6 +3104,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "记录的名称"
+          }
+        }
+      }
+    },
+    "Range" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Range"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "范围"
           }
         }
       }
@@ -3459,38 +3606,6 @@
         }
       }
     },
-    "sec" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "sec"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "秒"
-          }
-        }
-      }
-    },
-    "seconds" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "seconds"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "秒"
-          }
-        }
-      }
-    },
     "Seconds" : {
       "localizations" : {
         "en" : {
@@ -3584,6 +3699,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所选应用"
+          }
+        }
+      }
+    },
+    "Session ended" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session ended"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话结束"
           }
         }
       }
@@ -3711,7 +3842,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "跳过近似重复的帧"
+            "value" : "跳过相似帧"
           }
         }
       }
@@ -3861,6 +3992,22 @@
         }
       }
     },
+    "Target length in seconds" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Target length in seconds"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标时长（秒）"
+          }
+        }
+      }
+    },
     "The completed timelapse could not be saved: %@." : {
       "localizations" : {
         "en" : {
@@ -4005,18 +4152,18 @@
         }
       }
     },
-    "Time Remaining" : {
+    "Thumbnail size" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Time Remaining"
+            "value" : "Thumbnail size"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "剩余时间"
+            "value" : "缩略图大小"
           }
         }
       }
@@ -4033,38 +4180,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "时间线"
-          }
-        }
-      }
-    },
-    "TimelineGraphView.SegmentBlock.titleForSegmentSegmentScreenshotCountScreenshots" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · %2$lld screenshots"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · %2$lld张截图"
-          }
-        }
-      }
-    },
-    "TimelineGraphView.WindowTag.windowLaneDisplayNumber" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Window %lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "窗口%lld"
           }
         }
       }
@@ -4131,22 +4246,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "总大小"
-          }
-        }
-      }
-    },
-    "Trim range" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trim range"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "裁剪范围"
           }
         }
       }
@@ -4250,6 +4349,22 @@
         }
       }
     },
+    "View All Screenshots" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View All Screenshots"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全部截图"
+          }
+        }
+      }
+    },
     "Waiting" : {
       "localizations" : {
         "en" : {
@@ -4331,7 +4446,6 @@
       }
     },
     "Window" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4343,6 +4457,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "窗口"
+          }
+        }
+      }
+    },
+    "Window %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Window %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窗口%lld"
+          }
+        }
+      }
+    },
+    "Window %lld: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Window %lld: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窗口%1$lld：%2$@"
           }
         }
       }

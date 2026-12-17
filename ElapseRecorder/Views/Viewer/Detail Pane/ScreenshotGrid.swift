@@ -8,13 +8,17 @@ struct ScreenshotGrid: View {
     @Binding var selectedIDs: Set<UUID>
     var itemSize: Double = 180
     var jumpToLatestTrigger: Int = 0
-    var loadsEarlierFrames = false
+    var pagingEdge: VerticalEdge?
     var isQuickLookOpen: Bool = false
     var openQuickLook: (ScreenshotRecord) -> Void = { _ in }
     var revealScreenshot: (ScreenshotRecord) -> Void = { _ in }
     var loadMore: () -> Void = {}
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private enum PageBoundary: Equatable {
+        case edge(VerticalEdge)
+        case fits(height: CGFloat)
+    }
+
     @State private var anchorID: UUID?
     @State private var columnCount = 1
     @FocusState private var isFocused: Bool
@@ -25,22 +29,33 @@ struct ScreenshotGrid: View {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: itemSize), spacing: 14)], spacing: 14) {
                     ForEach(displayedEntries) { entry in
-                        cell(for: entry)
-                            .id(entry.id)
-                            .onAppear {
-                                if entry.id == (loadsEarlierFrames ? displayedEntries.first?.id : displayedEntries.last?.id) {
-                                    loadMore()
-                                }
-                            }
+                        cell(for: entry).id(entry.id)
                     }
                 }
                 .padding()
+                .id(VerticalEdge.bottom)
                 .onGeometryChange(for: Int.self) { geometry in
                     // Mirror the adaptive grid's column math so arrow keys can move a full
                     // row at a time.
                     let spacing = 14.0
                     return max(1, Int((geometry.size.width + spacing) / (itemSize + spacing)))
                 } action: { columnCount = $0 }
+            }
+            // Lazy cells appear before a jump has positioned the new page. Only the
+            // viewport reaching the opposite edge should request another page.
+            .onScrollGeometryChange(for: PageBoundary?.self) { geometry in
+                let viewport = geometry.containerSize.height
+                let height = geometry.contentSize.height
+                guard viewport > 0, height > 0 else { return nil }
+                if height <= viewport { return .fits(height: height) }
+                let offset = geometry.contentOffset.y + geometry.contentInsets.top
+                if offset <= 0 { return .edge(.top) }
+                if offset + viewport >= height - itemSize { return .edge(.bottom) }
+                return nil
+            } action: { _, boundary in
+                guard let pagingEdge, let boundary else { return }
+                if case let .edge(edge) = boundary, edge != pagingEdge { return }
+                loadMore()
             }
             .focusable()
             .focusEffectDisabled()
@@ -54,10 +69,7 @@ struct ScreenshotGrid: View {
             .onKeyPress(.upArrow) { moveSelection(by: -columnCount, proxy: proxy) }
             .onKeyPress(.downArrow) { moveSelection(by: columnCount, proxy: proxy) }
             .onChange(of: jumpToLatestTrigger) {
-                guard let lastID = displayedEntries.last?.id else { return }
-                withAnimation(reduceMotion ? nil : .default) {
-                    proxy.scrollTo(lastID, anchor: .bottom)
-                }
+                proxy.scrollTo(VerticalEdge.bottom, anchor: .bottom)
             }
             .onChange(of: displayedEntries.first?.id) { oldID, _ in
                 // When paging back from the newest frame, anchor the row the user was reading.

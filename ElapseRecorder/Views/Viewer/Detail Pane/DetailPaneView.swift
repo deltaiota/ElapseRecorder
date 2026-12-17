@@ -162,7 +162,7 @@ struct DetailPaneView: View {
             selectedIDs: $store.selectedScreenshotIDs.sending(\.screenshotSelectionChanged),
             itemSize: gridItemSize.value,
             jumpToLatestTrigger: store.jumpToLatestTrigger,
-            loadsEarlierFrames: store.nextFramePage?.backwards == true,
+            pagingEdge: store.nextFramePage.map { $0.backwards ? .top : .bottom },
             isQuickLookOpen: store.quickLookURL != nil,
             openQuickLook: { store.send(.quickLookRequested($0)) },
             revealScreenshot: { store.send(.revealScreenshotInFinder($0)) },

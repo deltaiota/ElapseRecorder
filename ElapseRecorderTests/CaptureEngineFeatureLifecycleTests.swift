@@ -37,6 +37,27 @@ final class CaptureEngineFeatureLifecycleTests: CaptureEngineFeatureTestCase {
         try await eventually { suspensionStates.value.last == false }
     }
 
+    func testManualRunYieldsCompactionOnlyWhileRecordingTheForegroundApp() async throws {
+        let frontmost = RunningApplication(bundleIdentifier: "com.example.Editor", displayName: "Editor", processIdentifier: 101)
+        let suspension = Locked<Bool?>(nil)
+        let harness = makeHarness(
+            clock: TestClock<Duration>(),
+            frontmostApplication: { frontmost },
+            windows: { _ in [] },
+            setCompactionSuspended: { value in suspension.withValue { $0 = value } }
+        )
+        var manual = harness.config
+        manual.captureMode = .manual
+        manual.isEnabled = false
+        _ = await harness.service.start()
+        await harness.service.applyWhitelist([manual])
+        try await eventually { suspension.value == false }
+        await harness.service.startCapture(bundleIdentifier: frontmost.bundleIdentifier)
+        try await eventually { suspension.value == true }
+        await harness.service.stopCapture(bundleIdentifier: frontmost.bundleIdentifier)
+        try await eventually { suspension.value == false }
+    }
+
     func testAutoWhitelistStartsAndTerminationClosesSession() async throws {
         let clock = TestClock<Duration>()
         let workspaceEvents = StreamPipe<WorkspaceEvent>()

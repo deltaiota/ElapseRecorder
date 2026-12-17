@@ -38,11 +38,13 @@ extension RecordingService {
         )
         let persistence = dependencies.persistence
         Task {
+            if config.captureMode == .manual { await synchronizeCompactionSuspension() }
             do {
                 try await persistence.openSession(session)
                 self.sessionOpenCompleted(handle)
             } catch {
                 self.sessionOpenFailed(handle, message: error.localizedDescription)
+                await synchronizeCompactionSuspension()
             }
         }
     }
@@ -149,6 +151,7 @@ extension RecordingService {
         Task {
             do {
                 await screenCapture.release(handle.processIdentifier)
+                await synchronizeCompactionSuspension()
                 try await storage.flushSession(handle)
                 try await persistence.closeSession(handle.sessionID, endedAt)
                 self.sessionCloseCompleted(handle, endedAt: endedAt)

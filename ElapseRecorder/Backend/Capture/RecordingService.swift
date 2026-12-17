@@ -263,8 +263,9 @@ actor RecordingService {
 
     var shouldSuspendCompaction: Bool {
         guard hasAppliedWhitelist else { return true }
-        guard let frontmostBundleIdentifier else { return false }
-        return whitelist[frontmostBundleIdentifier]?.isEnabled == true
+        guard let frontmostBundleIdentifier, let config = whitelist[frontmostBundleIdentifier] else { return false }
+        // isEnabled controls automatic capture. A manual run can be recording with it turned off.
+        return config.captureMode == .manual ? currentSessionByBundleIdentifier[frontmostBundleIdentifier] != nil : config.isEnabled
     }
 
     func synchronizeCompactionSuspension() async {
@@ -286,6 +287,7 @@ actor RecordingService {
             return
         }
 
+        guard currentSessionByBundleIdentifier[bundleIdentifier] == nil else { return }
         pendingManualStarts.insert(bundleIdentifier)
         guard !isBootstrapping else { return }
         guard permissionStatus == .authorized else {

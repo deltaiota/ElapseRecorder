@@ -1,6 +1,23 @@
 import Darwin
 import Foundation
 
+/// File spelling is not an identity on volumes with aliases or case-insensitive names.
+nonisolated struct CaptureFileIdentity: Hashable {
+    let device: dev_t
+    let inode: ino_t
+
+    init(_ info: stat) {
+        device = info.st_dev
+        inode = info.st_ino
+    }
+
+    init?(following url: URL) {
+        var info = stat()
+        guard Darwin.fstatat(AT_FDCWD, url.path(percentEncoded: false), &info, 0) == 0 else { return nil }
+        self.init(info)
+    }
+}
+
 nonisolated enum CaptureFileTransfer {
     struct File: Equatable, Sendable {
         let source: URL
@@ -87,16 +104,14 @@ nonisolated enum CaptureFileTransfer {
     }
 
     private struct Stamp: Equatable {
-        let device: dev_t
-        let inode: ino_t
+        let identity: CaptureFileIdentity
         let bytes: off_t
         let seconds: time_t
         let nanoseconds: Int
 
         init(_ status: stat) throws {
             guard status.st_mode & S_IFMT == S_IFREG else { throw TransferError.notRegular }
-            device = status.st_dev
-            inode = status.st_ino
+            identity = CaptureFileIdentity(status)
             bytes = status.st_size
             seconds = status.st_mtimespec.tv_sec
             nanoseconds = status.st_mtimespec.tv_nsec
@@ -170,7 +185,7 @@ nonisolated enum CaptureFileTransfer {
         } catch {
             var entry = stat()
             if Darwin.fstatat(parent, name, &entry, AT_SYMLINK_NOFOLLOW) == 0,
-               entry.st_dev == created.device, entry.st_ino == created.inode
+               CaptureFileIdentity(entry) == created.identity
             {
                 Darwin.unlinkat(parent, name, 0)
             }

@@ -1,6 +1,7 @@
 import AppKit
 @preconcurrency import AVFoundation
 import CoreVideo
+import Darwin
 import Foundation
 
 // MARK: - Encoder
@@ -13,25 +14,46 @@ nonisolated enum TimelapseEncoder {
         progress: @escaping @Sendable (TimelapseExportProgress) -> Void
     ) async throws {
         guard request.source.count > 0 else { throw TimelapseExportError.noFrames }
-        let canvas = try await canvasSize(for: request.source, maxDimension: request.maxOutputDimension)
-        try? FileManager.default.removeItem(at: request.destinationURL)
-        let encoding = try makeEncodingContext(request: request, canvas: canvas, progress: progress)
+        try Task.checkCancellation()
+        let canvas = try await canvasSize(
+            for: request.source,
+            destinationURL: request.destinationURL,
+            maxDimension: request.maxOutputDimension
+        )
+        let temporaryURL = temporaryOutputURL(for: request.destinationURL)
+        defer { Darwin.unlink(temporaryURL.path(percentEncoded: false)) }
+
+        let encoding = try makeEncodingContext(
+            request: request,
+            outputURL: temporaryURL,
+            canvas: canvas,
+            progress: progress
+        )
         do {
-            try await encodeFrames(request: request, canvas: canvas, encoding: encoding)
+            let encodedFrameCount = try await encodeFrames(request: request, canvas: canvas, encoding: encoding)
+            try Task.checkCancellation()
+            guard encodedFrameCount == request.source.count else {
+                throw TimelapseExportError.sourceChanged(
+                    expectedFrameCount: request.source.count,
+                    actualFrameCount: encodedFrameCount
+                )
+            }
             try await encoding.finish()
+            try Task.checkCancellation()
+            try publish(temporaryURL, to: request.destinationURL)
         } catch {
             encoding.cancel()
-            try? FileManager.default.removeItem(at: request.destinationURL)
             throw error
         }
     }
 
     private static func makeEncodingContext(
         request: TimelapseExportRequest,
+        outputURL: URL,
         canvas: CGSize,
         progress: @escaping @Sendable (TimelapseExportProgress) -> Void
     ) throws -> EncodingContext {
-        let writer = try AVAssetWriter(outputURL: request.destinationURL, fileType: request.container.avFileType)
+        let writer = try AVAssetWriter(outputURL: outputURL, fileType: request.container.avFileType)
         let input = AVAssetWriterInput(
             mediaType: .video,
             outputSettings: [
@@ -72,7 +94,7 @@ nonisolated enum TimelapseEncoder {
         request: TimelapseExportRequest,
         canvas: CGSize,
         encoding: EncodingContext
-    ) async throws {
+    ) async throws -> Int {
         let maximumPixelSize = Int(max(canvas.width, canvas.height))
         let reader = FrameReader.shared
         let interpolation = max(0, request.interpolationFrames)
@@ -81,11 +103,13 @@ nonisolated enum TimelapseEncoder {
             : nil
         var iterator = request.source.stream().makeAsyncIterator()
         guard var currentFrame = try await iterator.next() else {
-            throw TimelapseExportError.noFrames
+            return 0
         }
+        var sourceFrameCount = 1
         var current = try await reader.image(for: currentFrame.frameSource, maximumPixelSize: maximumPixelSize)
 
         while let nextFrame = try await iterator.next() {
+            sourceFrameCount += 1
             let nextDecode = Task {
                 try SendableImage(await reader.image(
                     for: nextFrame.frameSource,
@@ -111,6 +135,7 @@ nonisolated enum TimelapseEncoder {
         }
         let finalText = overlayFormat.map { currentFrame.capturedAt.formatted($0) }
         try await encoding.append { draw(current, timestamp: finalText, in: $0, canvas: canvas) }
+        return sourceFrameCount
     }
 
     private static func draw(_ image: CGImage, timestamp: String?, in context: CGContext, canvas: CGSize) {
@@ -183,7 +208,7 @@ nonisolated enum TimelapseEncoder {
         }
 
         func cancel() {
-            writer.cancelWriting()
+            if writer.status == .writing { writer.cancelWriting() }
         }
     }
 
@@ -196,12 +221,29 @@ nonisolated enum TimelapseEncoder {
 
     /// The smallest even-sized canvas that fits every frame (H.264/HEVC want even sides).
     /// Descriptor streaming makes this first pass constant-memory even for very large scopes.
-    private static func canvasSize(for source: ExportFrameStream, maxDimension: Int?) async throws -> CGSize {
+    private static func canvasSize(
+        for source: ExportFrameStream,
+        destinationURL: URL,
+        maxDimension: Int?
+    ) async throws -> CGSize {
         var maxWidth = 0
         var maxHeight = 0
+        var frameCount = 0
+        let existingOutput = CaptureFileIdentity(following: destinationURL)
+        var lastSource: URL?
 
         for try await frame in source.stream() {
             try Task.checkCancellation()
+            frameCount += 1
+            // A new output cannot overwrite a source. For replacements, compare identities
+            // rather than spelling, once per consecutive group of frames in the same asset.
+            if let existingOutput {
+                let media = frame.videoURL ?? frame.url
+                if media != lastSource {
+                    guard CaptureFileIdentity(following: media) != existingOutput else { throw TimelapseExportError.destinationIsSource }
+                    lastSource = media
+                }
+            }
             let size = if let known = frame.knownPixelSize {
                 known
             } else {
@@ -211,6 +253,13 @@ nonisolated enum TimelapseEncoder {
             maxHeight = max(maxHeight, Int(size.height))
         }
 
+        try Task.checkCancellation()
+        guard frameCount == source.count else {
+            throw TimelapseExportError.sourceChanged(
+                expectedFrameCount: source.count,
+                actualFrameCount: frameCount
+            )
+        }
         guard maxWidth > 0, maxHeight > 0 else { throw TimelapseExportError.noFrames }
         if let cap = maxDimension, cap > 0 {
             let longest = max(maxWidth, maxHeight)
@@ -222,6 +271,19 @@ nonisolated enum TimelapseEncoder {
         }
 
         return CGSize(width: max(2, maxWidth + maxWidth % 2), height: max(2, maxHeight + maxHeight % 2))
+    }
+
+    private static func temporaryOutputURL(for destinationURL: URL) -> URL {
+        destinationURL.deletingLastPathComponent().appending(path: ".\(UUID()).partial.\(destinationURL.pathExtension)", directoryHint: .notDirectory)
+    }
+
+    /// A sibling temporary file makes the final rename atomic and keeps the previous destination
+    /// intact if encoding, cancellation, or publication fails.
+    private static func publish(_ temporaryURL: URL, to destinationURL: URL) throws {
+        guard Darwin.rename(temporaryURL.path(percentEncoded: false), destinationURL.path(percentEncoded: false)) == 0 else {
+            let code = errno
+            throw TimelapseExportError.publishingFailed(String(cString: strerror(code)))
+        }
     }
 
     private static func pixelBuffer(

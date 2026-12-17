@@ -28,6 +28,24 @@ final class TimelapseEncoderTests: XCTestCase {
         }
     }
 
+    func testExactTimestampsAndDurationAtCustomAndHighFrameRates() async throws {
+        try await withTemporaryDirectory { directory in
+            let frame = try Self.writeFrame(named: "frame.png", color: .init(red: 1, green: 0, blue: 0, alpha: 1), in: directory)
+            for (rate, count) in [(35, 8), (240, 8), (240, 1), (24, 1), (12, 1), (1, 1)] {
+                let destination = directory.appending(path: "\(rate)-\(count).mp4")
+                let request = TimelapseExportRequest(
+                    frames: Array(repeating: frame, count: count), destinationURL: destination,
+                    codec: .h264, container: .mp4, framesPerSecond: rate, interpolationFrames: 0
+                )
+                try await TimelapseEncoder.encode(request) { _ in }
+                let decoded = try await Self.videoFrameCount(at: destination, framesPerSecond: Int32(rate))
+                XCTAssertEqual(decoded, count)
+                let duration = try await AVURLAsset(url: destination).load(.duration)
+                XCTAssertEqual(duration, CMTime(value: Int64(count), timescale: Int32(rate)))
+            }
+        }
+    }
+
     func testFailedOverwritePreservesExistingVideoAndLeavesNoPartialFile() async throws {
         try await withTemporaryDirectory { directory in
             let frame = try Self.writeFrame(named: "available.png", color: .init(red: 1, green: 0, blue: 0, alpha: 1), in: directory)
@@ -243,10 +261,15 @@ final class TimelapseEncoderTests: XCTestCase {
         return ExportFrame(url: url, pixelWidth: 16, pixelHeight: 16)
     }
 
-    private static func videoFrameCount(at url: URL) async throws -> Int {
+    private static func videoFrameCount(at url: URL, framesPerSecond: Int32 = 30) async throws -> Int {
         let asset = AVURLAsset(url: url)
         let tracks = try await asset.loadTracks(withMediaType: .video)
         let track = try XCTUnwrap(tracks.first)
+        let nominalRate = try await track.load(.nominalFrameRate)
+        let frameDuration = try await track.load(.minFrameDuration)
+        let expectedRate = Float(framesPerSecond)
+        XCTAssertEqual(nominalRate, expectedRate, accuracy: expectedRate.ulp)
+        XCTAssertEqual(frameDuration, CMTime(value: 1, timescale: framesPerSecond))
         let reader = try AVAssetReader(asset: asset)
         // Compressed passthrough can return timing markers as well as actual pictures.
         let output = AVAssetReaderTrackOutput(
@@ -264,7 +287,7 @@ final class TimelapseEncoderTests: XCTestCase {
         var count = 0
         while let sample = output.copyNextSampleBuffer() {
             XCTAssertNotNil(CMSampleBufferGetImageBuffer(sample))
-            XCTAssertEqual(CMSampleBufferGetPresentationTimeStamp(sample), CMTime(value: Int64(count), timescale: 30))
+            XCTAssertEqual(CMSampleBufferGetPresentationTimeStamp(sample), CMTime(value: Int64(count), timescale: framesPerSecond))
             count += 1
         }
         guard reader.status == .completed else {

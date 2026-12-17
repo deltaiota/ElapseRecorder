@@ -54,14 +54,19 @@ nonisolated enum TimelapseEncoder {
         progress: @escaping @Sendable (TimelapseExportProgress) -> Void
     ) throws -> EncodingContext {
         let writer = try AVAssetWriter(outputURL: outputURL, fileType: request.container.avFileType)
+        let frameRate = CMTimeScale(max(1, request.framesPerSecond))
         let input = AVAssetWriterInput(
             mediaType: .video,
             outputSettings: [
                 AVVideoCodecKey: request.codec.avCodec,
                 AVVideoWidthKey: Int(canvas.width),
                 AVVideoHeightKey: Int(canvas.height),
+                AVVideoCompressionPropertiesKey: [AVVideoExpectedSourceFrameRateKey: frameRate],
             ]
         )
+        // One tick per frame avoids rounding rates like 35 or 240 fps to a 600 Hz clock.
+        writer.movieTimeScale = frameRate
+        input.mediaTimeScale = frameRate
         input.expectsMediaDataInRealTime = false
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(
             assetWriterInput: input,
@@ -84,7 +89,6 @@ nonisolated enum TimelapseEncoder {
             input: input,
             adaptor: adaptor,
             canvas: canvas,
-            frameDuration: CMTime(value: 1, timescale: CMTimeScale(max(1, request.framesPerSecond))),
             outputFrameCount: request.outputFrameCount,
             progress: progress
         )
@@ -153,13 +157,13 @@ nonisolated enum TimelapseEncoder {
         let reportStride: Int
         let progress: @Sendable (TimelapseExportProgress) -> Void
         var emitted = 0
+        private var videoFormat: CMVideoFormatDescription?
 
         init(
             writer: AVAssetWriter,
             input: AVAssetWriterInput,
             adaptor: AVAssetWriterInputPixelBufferAdaptor,
             canvas: CGSize,
-            frameDuration: CMTime,
             outputFrameCount: Int,
             progress: @escaping @Sendable (TimelapseExportProgress) -> Void
         ) {
@@ -167,7 +171,7 @@ nonisolated enum TimelapseEncoder {
             self.input = input
             self.adaptor = adaptor
             self.canvas = canvas
-            self.frameDuration = frameDuration
+            frameDuration = CMTime(value: 1, timescale: input.mediaTimeScale)
             self.outputFrameCount = outputFrameCount
             reportStride = max(1, outputFrameCount / 500)
             self.progress = progress
@@ -188,8 +192,17 @@ nonisolated enum TimelapseEncoder {
                 throw TimelapseExportError.encodingFailed("missing pixel buffer pool")
             }
             let buffer = try TimelapseEncoder.pixelBuffer(canvas: canvas, pool: pool, draw: draw)
-            let time = CMTimeMultiply(frameDuration, multiplier: Int32(emitted))
-            guard adaptor.append(buffer, withPresentationTime: time) else {
+            // The adaptor accepts only a PTS. With no neighbouring frame the writer guesses
+            // a duration, even if the movie edit list is correct. Supply both on the sample.
+            let format = try videoFormat ?? CMVideoFormatDescription(imageBuffer: buffer)
+            videoFormat = format
+            let timing = CMSampleTimingInfo(
+                duration: frameDuration,
+                presentationTimeStamp: CMTime(value: CMTimeValue(emitted), timescale: frameDuration.timescale),
+                decodeTimeStamp: .invalid
+            )
+            let sample = try CMSampleBuffer(imageBuffer: buffer, formatDescription: format, sampleTiming: timing)
+            guard input.append(sample) else {
                 throw TimelapseExportError.encodingFailed(writer.error?.localizedDescription ?? "frame append failed")
             }
             emitted += 1

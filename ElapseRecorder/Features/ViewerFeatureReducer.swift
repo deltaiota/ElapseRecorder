@@ -76,27 +76,33 @@ extension ViewerFeature {
 
             case let .sessionTimelineLoaded(timeline):
                 guard state.selectedSessionID == timeline.sessionID else { return .none }
+                // A refresh must not bounce the user back into the grid after choosing Timeline.
+                let isFirstVisit = state.sessionTimeline == nil && state.isShowingTimelineGraph
                 state.sessionTimeline = timeline
                 state.isLoading = false
+                if isFirstVisit, timeline.lanes.count == 1, let lane = timeline.lanes.first,
+                   lane.segments.count <= 1, lane.screenshotCount > 0
+                {
+                    return selectWindow(lane.windowID, state: &state)
+                }
                 return .none
 
             case let .windowSegmentSelected(windowID, segment):
-                return selectWindowSegment(windowID: windowID, segment: segment, state: &state)
-
-            case let .windowSelected(windowID):
-                guard windowID != state.selectedWindowID else { return .none }
-
-                if let windowID {
-                    return selectWindow(windowID, state: &state)
-                }
-                return selectAllWindows(state: &state)
+                return selectWindow(windowID, segment: segment, state: &state)
 
             case let .windowPickerSelectionChanged(selection):
                 guard selection != state.windowPickerSelection || state.selectedSegment != nil else { return .none }
-
                 switch selection {
-                case .all:
-                    return selectAllWindows(state: &state)
+                case .timeline:
+                    state.selectedWindowID = nil
+                    state.selectedSegment = nil
+                    state.windowTimelineEntries = []
+                    state.clearScreenshotSelection()
+                    state.clearFramePage()
+                    state.isLoading = false
+                    return .cancel(id: CancelID.page)
+                case .session:
+                    return selectWindow(nil, state: &state)
                 case let .window(id):
                     return selectWindow(id, state: &state)
                 }

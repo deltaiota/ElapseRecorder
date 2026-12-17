@@ -101,7 +101,7 @@ extension ViewerFeature.State {
             let inserted: Bool
             if isShowingFlatGallery, selectedBundleIdentifier == bundleIdentifier {
                 inserted = Self.appendIfNew(.screenshot(record), to: &flatTimelineEntries)
-            } else if selectedSessionID == record.sessionID, selectedWindowID == record.windowID {
+            } else if selectedSessionID == record.sessionID, matchesCurrentQuery || selectedWindowID == record.windowID {
                 inserted = Self.appendIfNew(.screenshot(record), to: &windowTimelineEntries)
             } else {
                 inserted = false
@@ -130,7 +130,7 @@ extension ViewerFeature.State {
         guard selectedSessionID == record.sessionID else { return }
 
         let entry = CaptureTimelineEntry.unavailable(record)
-        if selectedWindowID != nil {
+        if !isShowingTimelineGraph, selectedSegment == nil {
             Self.upsert(entry, in: &windowTimelineEntries)
         }
         if var timeline = sessionTimeline, timeline.sessionID == record.sessionID {

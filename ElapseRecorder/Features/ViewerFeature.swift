@@ -75,7 +75,8 @@ struct ViewerFeature: Reducer {
         }
 
         enum WindowPickerSelection: Hashable {
-            case all
+            case timeline
+            case session
             case window(id: UUID)
         }
 
@@ -104,24 +105,13 @@ struct ViewerFeature: Reducer {
         }
 
         var windowPickerSelection: WindowPickerSelection {
-            get {
-                guard let selectedWindowID else { return .all }
-                return .window(id: selectedWindowID)
-            }
-            set {
-                switch newValue {
-                case .all:
-                    selectedWindowID = nil
-                case let .window(id):
-                    selectedWindowID = id
-                }
-            }
+            if let selectedWindowID { return .window(id: selectedWindowID) }
+            if case .session = frameQuery?.scope { return .session }
+            return .timeline
         }
 
-        /// A session is selected but no specific window/segment is — show the lifecycle
-        /// timeline graph rather than a screenshot grid.
         var isShowingTimelineGraph: Bool {
-            selectedSessionID != nil && selectedWindowID == nil && !isShowingFlatGallery
+            selectedSessionID != nil && !isShowingFlatGallery && windowPickerSelection == .timeline
         }
     }
 
@@ -134,7 +124,6 @@ struct ViewerFeature: Reducer {
         case sessionSelected(UUID?)
         case windowsLoaded(sessionID: UUID, windows: [WindowCaptureSummary])
         case sessionTimelineLoaded(SessionTimeline)
-        case windowSelected(UUID?)
         case windowSegmentSelected(windowID: UUID, segment: WindowTitleSegment)
         case windowPickerSelectionChanged(State.WindowPickerSelection)
         case timelineEntriesLoaded([CaptureTimelineEntry])

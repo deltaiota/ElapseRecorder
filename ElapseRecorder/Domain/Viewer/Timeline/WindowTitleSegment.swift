@@ -10,4 +10,11 @@ nonisolated struct WindowTitleSegment: Equatable, Identifiable {
     var endedAt: Date
     var screenshotCount: Int
     var includesEnd = true
+
+    var displayTitle: String {
+        guard let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else {
+            return String(localized: "Untitled")
+        }
+        return title
+    }
 }

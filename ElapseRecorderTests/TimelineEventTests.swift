@@ -1,0 +1,168 @@
+@testable import ElapseRecorder
+import Foundation
+import XCTest
+
+final class TimelineEventTests: XCTestCase {
+    func testEventsOrderOverlappingSegmentsByTimestampThenWindowNumber() throws {
+        let sessionID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+        let firstWindowID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000101"))
+        let secondWindowID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000102"))
+        let firstSegmentID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000201"))
+        let secondSegmentID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000202"))
+        let beforeMidnight = Date(timeIntervalSince1970: 1_735_689_540)
+        let afterMidnight = beforeMidnight.addingTimeInterval(120)
+
+        let timeline = SessionTimeline(
+            sessionID: sessionID,
+            startedAt: beforeMidnight,
+            endedAt: afterMidnight.addingTimeInterval(60),
+            lanes: [
+                WindowLane(
+                    windowID: secondWindowID,
+                    displayNumber: 2,
+                    systemWindowID: 2,
+                    bornAt: afterMidnight,
+                    diedAt: afterMidnight.addingTimeInterval(50),
+                    segments: [
+                        WindowTitleSegment(
+                            id: secondSegmentID,
+                            title: "B",
+                            startedAt: afterMidnight,
+                            endedAt: afterMidnight.addingTimeInterval(50),
+                            screenshotCount: 1
+                        ),
+                    ],
+                    screenshotCount: 1
+                ),
+                WindowLane(
+                    windowID: firstWindowID,
+                    displayNumber: 1,
+                    systemWindowID: 1,
+                    bornAt: afterMidnight,
+                    diedAt: afterMidnight.addingTimeInterval(40),
+                    segments: [
+                        WindowTitleSegment(
+                            id: firstSegmentID,
+                            title: "A",
+                            startedAt: afterMidnight,
+                            endedAt: afterMidnight.addingTimeInterval(40),
+                            screenshotCount: 1
+                        ),
+                    ],
+                    screenshotCount: 1
+                ),
+            ],
+            unavailableSpans: []
+        )
+
+        XCTAssertEqual(
+            TimelineEvent.events(in: timeline).map(\.id),
+            [
+                .segment(windowID: firstWindowID, segmentID: firstSegmentID),
+                .segment(windowID: secondWindowID, segmentID: secondSegmentID),
+                .sessionEnd(sessionID),
+            ]
+        )
+    }
+
+    func testEventsMergeUnavailableSpansAndDiscardEmptySpans() throws {
+        let sessionID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
+        let start = Date(timeIntervalSince1970: 100)
+        let timeline = SessionTimeline(
+            sessionID: sessionID,
+            startedAt: start,
+            endedAt: Date(timeIntervalSince1970: 140),
+            lanes: [],
+            unavailableSpans: [
+                TimeSpan(startedAt: Date(timeIntervalSince1970: 90), endedAt: Date(timeIntervalSince1970: 105)),
+                TimeSpan(startedAt: Date(timeIntervalSince1970: 103), endedAt: Date(timeIntervalSince1970: 110)),
+                TimeSpan(startedAt: Date(timeIntervalSince1970: 110), endedAt: Date(timeIntervalSince1970: 120)),
+                TimeSpan(startedAt: Date(timeIntervalSince1970: 130), endedAt: Date(timeIntervalSince1970: 130)),
+            ]
+        )
+
+        let events = TimelineEvent.events(in: timeline)
+
+        XCTAssertEqual(events.map(\.id), [
+            .gap(startedAt: start),
+            .sessionEnd(sessionID),
+        ])
+        guard case let .gap(startedAt, endedAt) = events[0].kind else {
+            return XCTFail("Expected a merged gap event")
+        }
+        XCTAssertEqual(startedAt, start)
+        XCTAssertEqual(endedAt, Date(timeIntervalSince1970: 120))
+    }
+
+    func testGapExtendingAcrossTitlesKeepsItsScrollAnchorAndEndsWithinTheRightRow() {
+        let start = Date(timeIntervalSince1970: 100)
+        let window = UUID()
+        let title = WindowTitleSegment(id: UUID(), title: "Draft", startedAt: start.addingTimeInterval(4),
+                                       endedAt: start.addingTimeInterval(12), screenshotCount: 2)
+        let lane = WindowLane(windowID: window, displayNumber: 1, systemWindowID: 1, bornAt: title.startedAt,
+                              diedAt: title.endedAt, segments: [title], screenshotCount: 2)
+        var timeline = SessionTimeline(sessionID: UUID(), startedAt: start, endedAt: nil, lanes: [lane],
+                                       unavailableSpans: [.init(startedAt: start, endedAt: start.addingTimeInterval(3))])
+        let before = TimelineEvent.events(in: timeline)
+        XCTAssertNil(before[1].unavailableUntil)
+        timeline.unavailableSpans[0].endedAt = start.addingTimeInterval(7)
+        let after = TimelineEvent.events(in: timeline)
+        XCTAssertEqual(before[0].id, after[0].id)
+        XCTAssertEqual(after[0].intervalEnd, title.startedAt)
+        XCTAssertEqual(after[1].unavailableUntil, start.addingTimeInterval(7))
+        XCTAssertEqual(after[1].intervalEnd, title.endedAt)
+    }
+
+    func testEventsKeepUntitledSegmentAndWindowWithoutSegmentsAddressable() throws {
+        let sessionID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000003"))
+        let untitledWindowID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000301"))
+        let emptyWindowID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000302"))
+        let segmentID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000401"))
+        let start = Date(timeIntervalSince1970: 200)
+        let segment = WindowTitleSegment(
+            id: segmentID,
+            title: nil,
+            startedAt: start,
+            endedAt: start.addingTimeInterval(0.1),
+            screenshotCount: 1
+        )
+        let timeline = SessionTimeline(
+            sessionID: sessionID,
+            startedAt: start,
+            endedAt: nil,
+            lanes: [
+                WindowLane(
+                    windowID: untitledWindowID,
+                    displayNumber: 1,
+                    systemWindowID: 1,
+                    bornAt: start,
+                    diedAt: segment.endedAt,
+                    segments: [segment],
+                    screenshotCount: 1
+                ),
+                WindowLane(
+                    windowID: emptyWindowID,
+                    displayNumber: 2,
+                    systemWindowID: 2,
+                    bornAt: start.addingTimeInterval(1),
+                    diedAt: start.addingTimeInterval(2),
+                    segments: [],
+                    screenshotCount: 0
+                ),
+            ],
+            unavailableSpans: []
+        )
+
+        let events = TimelineEvent.events(in: timeline)
+
+        XCTAssertEqual(events.map(\.id), [
+            .segment(windowID: untitledWindowID, segmentID: segmentID),
+            .window(emptyWindowID),
+        ])
+        guard case let .segment(windowID, _, projectedSegment) = events[0].kind else {
+            return XCTFail("Expected an untitled segment event")
+        }
+        XCTAssertEqual(windowID, untitledWindowID)
+        XCTAssertNil(projectedSegment.title)
+    }
+}

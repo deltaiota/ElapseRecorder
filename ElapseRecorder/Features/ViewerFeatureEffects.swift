@@ -129,55 +129,25 @@ extension ViewerFeature {
         return beginFrameQuery(.init(scope: .app(bundleIdentifier: bundleIdentifier)), state: &state)
     }
 
-    /// Clearing the window selection returns to the session's timeline graph (already
-    /// loaded on session select), so no screenshot grid is loaded here.
-    func selectAllWindows(state: inout State) -> Effect<Action> {
-        state.selectedWindowID = nil
-        state.selectedSegment = nil
-        state.windowTimelineEntries = []
-        state.clearScreenshotSelection()
-        state.isShowingFlatGallery = false
-        state.clearFramePage()
-        return .none
-    }
-
     func selectWindow(
-        _ windowID: UUID,
+        _ windowID: UUID?,
+        segment: WindowTitleSegment? = nil,
         state: inout State
     ) -> Effect<Action> {
-        state.selectedWindowID = windowID
-        state.selectedSegment = nil
-        state.windowTimelineEntries = []
-        state.clearScreenshotSelection()
-        state.isShowingFlatGallery = false
-        state.isLoading = true
         guard let sessionID = state.selectedSessionID else { return .none }
-        return beginFrameQuery(
-            .init(scope: .window(sessionID: sessionID, windowID: windowID)),
-            state: &state
-        )
-    }
-
-    func selectWindowSegment(
-        windowID: UUID,
-        segment: WindowTitleSegment,
-        state: inout State
-    ) -> Effect<Action> {
         state.selectedWindowID = windowID
         state.selectedSegment = segment
         state.windowTimelineEntries = []
         state.clearScreenshotSelection()
-        state.isShowingFlatGallery = false
         state.isLoading = true
-        guard let sessionID = state.selectedSessionID else { return .none }
-        return beginFrameQuery(
-            .init(
-                scope: .window(sessionID: sessionID, windowID: windowID),
-                capturedAt: segment.startedAt ... segment.endedAt,
-                includesEnd: segment.includesEnd
-            ),
-            state: &state
+        let scope = windowID.map { FrameQuery.Scope.window(sessionID: sessionID, windowID: $0) }
+            ?? .session(id: sessionID)
+        let query = FrameQuery(
+            scope: scope,
+            capturedAt: segment.map { $0.startedAt ... $0.endedAt },
+            includesEnd: segment?.includesEnd ?? true
         )
+        return beginFrameQuery(query, state: &state)
     }
 
     func beginFrameQuery(_ query: FrameQuery, state: inout State) -> Effect<Action> {

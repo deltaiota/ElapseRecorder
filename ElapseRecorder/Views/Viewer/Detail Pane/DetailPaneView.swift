@@ -3,7 +3,6 @@ import Defaults
 import QuickLook
 import SFSafeSymbols
 import SwiftUI
-import TranslateKit
 
 /// Detail column: the screenshot grid for the current selection, its bottom bar, and the
 /// Quick Look preview. Owns the grid-size preference and the jump-to-latest trigger.
@@ -11,6 +10,9 @@ struct DetailPaneView: View {
     @Bindable var store: StoreOf<ViewerFeature>
 
     @Default(.screenshotGridItemSize) private var gridItemSize
+    @State private var timelineAnchor: TimelineEvent.RowID?
+    @State private var lastWindowID: UUID?
+    @State private var lastSegmentID: UUID?
 
     var body: some View {
         Group {
@@ -36,6 +38,16 @@ struct DetailPaneView: View {
             }
         }
         .background(.background)
+        .onChange(of: store.selectedSessionID) {
+            timelineAnchor = nil
+            lastWindowID = nil
+            lastSegmentID = nil
+        }
+        .overlay {
+            if store.exportPhase == .preparing {
+                ExportPreparationView { store.send(.exportCancelButtonTapped) }
+            }
+        }
         .quickLookPreview(
             $store.quickLookURL.sending(\.quickLookURLChanged),
             in: quickLookItems
@@ -70,6 +82,7 @@ struct DetailPaneView: View {
                 timelineGraph()
             } else {
                 grid(entries: store.windowTimelineEntries)
+                    .id(store.frameQuery)
                     .safeAreaInset(edge: .bottom) {
                         bottomBar()
                     }
@@ -78,65 +91,87 @@ struct DetailPaneView: View {
     }
 
     private func breadcrumbHeader() -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             if store.isShowingTimelineGraph {
-                Text("Timeline")
-                    .fontWeight(.semibold)
+                Text("Timeline").fontWeight(.semibold)
+                Spacer()
+                Button("View All Screenshots") {
+                    store.send(.windowPickerSelectionChanged(.session))
+                }
+                .controlSize(.small)
+                .disabled(store.sessionTimeline?.lanes.contains { $0.screenshotCount > 0 } != true)
             } else {
                 Button("Timeline") {
-                    store.send(.windowSelected(nil))
+                    lastWindowID = store.selectedWindowID
+                    lastSegmentID = store.selectedSegment?.id
+                    store.send(.windowPickerSelectionChanged(.timeline))
                 }
                 .buttonStyle(.plain)
-
-                Image(systemSymbol: .chevronCompactRight)
-                    .foregroundStyle(.tertiary)
-
+                .fixedSize()
+                separator
                 windowPicker()
-                    .buttonStyle(.borderless)
+                if let segment = store.selectedSegment {
+                    separator
+                    Text(segment.displayTitle)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(Text(verbatim: "\(segment.displayTitle)\n\(segment.startedAt.formatted()) – \(segment.endedAt.formatted())"))
+                }
+                Spacer(minLength: 0)
             }
-
-            Spacer()
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.bar)
     }
 
+    private var separator: some View {
+        Image(systemSymbol: .chevronCompactRight)
+            .foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
+    }
+
     private func windowPicker() -> some View {
         Menu {
+            scopeButton(.session, title: String(localized: "Entire Session"))
+            Divider()
             ForEach(store.windows) { window in
-                Button {
-                    store.send(.windowPickerSelectionChanged(.window(id: window.id)))
-                } label: {
-                    if window.id == store.selectedWindowID {
-                        Label(windowMenuTitle(window), systemSymbol: .checkmark)
-                    } else {
-                        Text(windowMenuTitle(window))
-                    }
-                }
+                scopeButton(.window(id: window.id), title: windowMenuTitle(window))
             }
         } label: {
             Text(selectedWindowMenuTitle)
                 .lineLimit(1)
-                .truncationMode(.tail)
+                .truncationMode(.middle)
         }
         .menuStyle(.button)
         .buttonStyle(.borderless)
-        .frame(maxWidth: 260, alignment: .leading)
+        .fixedSize(horizontal: store.selectedSegment != nil, vertical: true)
+    }
+
+    private func scopeButton(_ scope: ViewerFeature.State.WindowPickerSelection, title: String) -> some View {
+        Button {
+            store.send(.windowPickerSelectionChanged(scope))
+        } label: {
+            if scope == store.windowPickerSelection, store.selectedSegment == nil {
+                Label(title, systemSymbol: .checkmark)
+            } else {
+                Text(title)
+            }
+        }
     }
 
     private var selectedWindowMenuTitle: String {
-        guard let window = store.windows.first(where: { $0.id == store.selectedWindowID }) else {
-            return #tk("Window")
-        }
+        guard let windowID = store.selectedWindowID else { return String(localized: "Entire Session") }
+        guard let window = store.windows.first(where: { $0.id == windowID }) else { return String(localized: "Window") }
+        if store.selectedSegment != nil { return String(localized: "Window \(window.displayNumber)") }
         return windowMenuTitle(window)
     }
 
     private func windowMenuTitle(_ window: WindowCaptureSummary) -> String {
         if let label = window.label, !label.isEmpty {
-            return #tk("Window \(window.displayNumber): \(label)")
+            return String(localized: "Window \(window.displayNumber): \(label)")
         }
-        return #tk("Window \(window.displayNumber)")
+        return String(localized: "Window \(window.displayNumber)")
     }
 
     @ViewBuilder
@@ -144,9 +179,10 @@ struct DetailPaneView: View {
         if let timeline = store.sessionTimeline {
             TimelineGraphView(
                 timeline: timeline,
-                selectedWindowID: store.selectedWindowID,
-                selectedSegmentID: store.selectedSegment?.id,
-                onSelectWindow: { store.send(.windowSelected($0)) },
+                selectedWindowID: lastWindowID,
+                selectedSegmentID: lastSegmentID,
+                scrollAnchor: $timelineAnchor,
+                onSelectWindow: { store.send(.windowPickerSelectionChanged(.window(id: $0))) },
                 onSelectSegment: { windowID, segment in
                     store.send(.windowSegmentSelected(windowID: windowID, segment: segment))
                 }

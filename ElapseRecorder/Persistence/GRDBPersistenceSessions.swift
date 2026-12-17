@@ -159,16 +159,17 @@ nonisolated extension GRDBPersistenceStore {
         }
     }
 
-    func sessionsStarted(before cutoff: Date, bundleIdentifier: String?) async throws -> [CaptureSessionSummary] {
-        try await database.pool.read { db in
-            var sql = Self.sessionSummarySQL + " WHERE s.state <> 'tombstoned' AND s.started_at < ? AND " + Self.visibleSessionPredicate
-            var values: [DatabaseValue] = [cutoff.databaseTime.databaseValue]
-            if let bundleIdentifier {
-                sql += " AND s.bundle_identifier = ?"
-                values.append(bundleIdentifier.databaseValue)
-            }
-            sql += " ORDER BY s.started_at DESC, s.id DESC"
-            return try Row.fetchAll(db, sql: sql, arguments: StatementArguments(values)).compactMap(Self.sessionSummary)
+    func closedSessionIDs(before cutoff: Date, bundleIdentifiers: Set<String>) async throws -> [UUID] {
+        guard !bundleIdentifiers.isEmpty else { return [] }
+        return try await database.pool.read { db in
+            try String.fetchAll(
+                db,
+                sql: """
+                SELECT id FROM sessions WHERE state = 'closed' AND started_at < ?
+                  AND bundle_identifier IN (\(Self.placeholders(bundleIdentifiers.count)))
+                """,
+                arguments: [cutoff.databaseTime] + StatementArguments(bundleIdentifiers)
+            ).compactMap(UUID.init(uuidString:))
         }
     }
 

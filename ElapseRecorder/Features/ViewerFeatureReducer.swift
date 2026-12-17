@@ -248,11 +248,11 @@ extension ViewerFeature {
             case let .revealScreenshotInFinder(record):
                 let fileReveal = fileReveal
                 return .run { _ in
-                    await fileReveal.reveal(record.fileURL)
+                    await fileReveal.reveal(record.videoURL ?? record.fileURL)
                 }
 
             case let .exportSelectionRequested(selection):
-                guard !state.isExporting else { return .none }
+                guard !state.isExporting, state.storageOperation == nil else { return .none }
                 state.isExporting = true
                 state.exportStatus = nil
                 let loader = FramePageLoader(persistence: persistence)
@@ -264,7 +264,7 @@ extension ViewerFeature {
                 }
 
             case let .exportTimelapseRequested(frames):
-                guard !frames.isEmpty, !state.isExporting else { return .none }
+                guard !frames.isEmpty, !state.isExporting, state.storageOperation == nil else { return .none }
                 state.isExporting = true
                 state.exportStatus = nil
                 let source = ExportFrameStream(selection: .ids([]), count: frames.count) {
@@ -333,40 +333,69 @@ extension ViewerFeature {
                 state.isLoading = false
                 return .send(.refresh)
 
+            case .storageManagementPresented:
+                state.storageFeedback = nil
+                return loadApps()
+
+            case let .captureLocationRequested(directory, moveExisting):
+                guard state.storageOperation == nil, !state.isExporting else { return .none }
+                state.storageOperation = moveExisting ? .movingCaptures(nil) : .changeLocation
+                state.storageFeedback = nil
+                if moveExisting { state.quickLookURL = nil }
+                return changeCaptureLocation(directory, moveExisting: moveExisting)
+
+            case let .captureMoveProgress(fraction):
+                state.storageOperation = .movingCaptures(fraction)
+                return .none
+
+            case let .captureLocationChanged(remaining):
+                defer { state.storageOperation = nil }
+                guard case .movingCaptures = state.storageOperation else { return .none }
+                state.storageFeedback = .moved(remainingOriginals: remaining)
+                // Reload the current scope: its frames still carry the previous absolute URLs.
+                state.windowTimelineEntries = []
+                state.flatTimelineEntries = []
+                state.clearScreenshotSelection()
+                return .send(.refresh)
+
             case .runIntegritySweepButtonTapped:
-                guard !state.isRunningStorageMaintenance else { return .none }
-                state.isRunningStorageMaintenance = true
+                guard state.storageOperation == nil, !state.isExporting else { return .none }
+                state.storageOperation = .integritySweep
+                state.storageFeedback = nil
                 return runIntegritySweep()
 
             case let .integritySweepFinished(result):
-                state.isRunningStorageMaintenance = false
-                state.storageIntegrityResult = result
+                state.storageOperation = nil
+                state.storageFeedback = .integrity(result)
                 return .send(.refresh)
 
-            case let .bulkDeleteRequested(cutoff, bundleIdentifier):
-                guard !state.isRunningStorageMaintenance else { return .none }
-                state.isRunningStorageMaintenance = true
-                return bulkDelete(before: cutoff, bundleIdentifier: bundleIdentifier)
-
-            case .bulkDeleteFinished:
-                state.isRunningStorageMaintenance = false
-                return .send(.refresh)
+            case let .bulkDeleteRequested(cutoff, bundleIdentifiers):
+                guard state.storageOperation == nil, !state.isExporting, !bundleIdentifiers.isEmpty else { return .none }
+                state.storageOperation = .bulkDelete
+                state.storageFeedback = nil
+                return bulkDelete(before: cutoff, bundleIdentifiers: bundleIdentifiers)
 
             case .enforceRetentionRequested:
+                guard state.storageOperation == nil, !state.isExporting else { return .none }
                 let policy = preferences.retentionPolicy()
                 guard policy.hasAnyLimit else { return .none }
-                state.isEnforcingRetention = true
+                state.storageOperation = .retention
+                state.storageFeedback = nil
                 return enforceRetention(policy)
 
-            case let .retentionEnforced(deletedCount):
-                state.isEnforcingRetention = false
+            case let .bulkDeleteFinished(deletedCount), let .retentionEnforced(deletedCount):
+                state.storageOperation = nil
+                state.storageFeedback = .sessionsRemoved(deletedCount)
                 return deletedCount > 0 ? .send(.refresh) : .none
+
+            case let .storageOperationFailed(message):
+                state.storageOperation = nil
+                state.storageFeedback = .failure(message)
+                return .none
 
             case let .loadingFailed(message):
                 state.errorMessage = message
                 state.isLoading = false
-                state.isRunningStorageMaintenance = false
-                state.isEnforcingRetention = false
                 return .none
             }
         }

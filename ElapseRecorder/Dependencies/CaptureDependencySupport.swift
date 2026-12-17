@@ -56,8 +56,16 @@ nonisolated extension PersistenceClient {
             reportIssue("PersistenceClient.screenshotFileIndex is unimplemented")
             return []
         },
-        sessionsStartedBefore: { _, _ in
-            reportIssue("PersistenceClient.sessionsStartedBefore is unimplemented")
+        captureFilesForMove: { _ in
+            reportIssue("PersistenceClient.captureFilesForMove is unimplemented")
+            throw CaptureEngineError.persistenceUnavailable
+        },
+        commitCaptureMove: { _, _ in
+            reportIssue("PersistenceClient.commitCaptureMove is unimplemented")
+            throw CaptureEngineError.persistenceUnavailable
+        },
+        closedSessionIDsBefore: { _, _ in
+            reportIssue("PersistenceClient.closedSessionIDsBefore is unimplemented")
             return []
         },
         screenshotPathsForSession: { _ in

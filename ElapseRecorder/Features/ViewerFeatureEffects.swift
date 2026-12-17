@@ -207,6 +207,21 @@ extension ViewerFeature {
         }
     }
 
+    func changeCaptureLocation(_ directory: URL?, moveExisting: Bool) -> Effect<Action> {
+        let maintenance = maintenance
+        let environment = maintenanceEnvironment
+        return .run { send in
+            do {
+                let remaining = try await maintenance.changeCaptureLocation(directory, moveExisting, environment) { fraction in
+                    await send(.captureMoveProgress(fraction))
+                }
+                await send(.captureLocationChanged(remainingOriginals: remaining))
+            } catch {
+                await send(.storageOperationFailed(error.localizedDescription))
+            }
+        }
+    }
+
     func runIntegritySweep() -> Effect<Action> {
         let maintenance = maintenance
         let environment = maintenanceEnvironment
@@ -214,7 +229,7 @@ extension ViewerFeature {
             do {
                 try await send(.integritySweepFinished(await maintenance.integritySweep(environment)))
             } catch {
-                await send(.loadingFailed(error.localizedDescription))
+                await send(.storageOperationFailed(error.localizedDescription))
             }
         }
     }
@@ -228,20 +243,20 @@ extension ViewerFeature {
                 let count = try await maintenance.enforceRetention(policy, now, environment)
                 await send(.retentionEnforced(deletedSessionCount: count))
             } catch {
-                await send(.loadingFailed(error.localizedDescription))
+                await send(.storageOperationFailed(error.localizedDescription))
             }
         }
     }
 
-    func bulkDelete(before cutoff: Date, bundleIdentifier: String?) -> Effect<Action> {
+    func bulkDelete(before cutoff: Date, bundleIdentifiers: Set<String>) -> Effect<Action> {
         let maintenance = maintenance
         let environment = maintenanceEnvironment
         return .run { send in
             do {
-                let count = try await maintenance.deleteBefore(cutoff, bundleIdentifier, environment)
+                let count = try await maintenance.deleteBefore(cutoff, bundleIdentifiers, environment)
                 await send(.bulkDeleteFinished(deletedSessionCount: count))
             } catch {
-                await send(.loadingFailed(error.localizedDescription))
+                await send(.storageOperationFailed(error.localizedDescription))
             }
         }
     }

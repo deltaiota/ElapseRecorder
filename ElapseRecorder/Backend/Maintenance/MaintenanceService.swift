@@ -8,6 +8,7 @@ nonisolated struct MaintenanceEnvironment {
 }
 
 typealias RetentionPolicyProvider = @Sendable () -> RetentionPolicy
+typealias CaptureMoveProgress = @Sendable (_ fraction: Double) async -> Void
 
 nonisolated struct MaintenanceServiceClient {
     var startDailyRetention: @Sendable (
@@ -17,7 +18,10 @@ nonisolated struct MaintenanceServiceClient {
     var recover: @Sendable (_ environment: MaintenanceEnvironment) async throws -> Void
     var integritySweep: @Sendable (_ environment: MaintenanceEnvironment) async throws -> StorageIntegrityResult
     var deleteSessions: @Sendable (_ ids: [UUID], _ environment: MaintenanceEnvironment) async throws -> Int
-    var deleteBefore: @Sendable (_ cutoff: Date, _ bundleIdentifier: String?, _ environment: MaintenanceEnvironment) async throws -> Int
+    var deleteBefore: @Sendable (_ cutoff: Date, _ bundleIdentifiers: Set<String>, _ environment: MaintenanceEnvironment) async throws -> Int
+    var changeCaptureLocation: @Sendable (
+        _ directory: URL?, _ moveExisting: Bool, _ environment: MaintenanceEnvironment, _ progress: @escaping CaptureMoveProgress
+    ) async throws -> Int
     var enforceRetention: @Sendable (_ policy: RetentionPolicy, _ now: Date, _ environment: MaintenanceEnvironment) async throws -> Int
 }
 
@@ -31,7 +35,8 @@ extension MaintenanceServiceClient: DependencyKey {
             recover: { try await service.recover(environment: $0) },
             integritySweep: { try await service.integritySweep(environment: $0) },
             deleteSessions: { try await service.deleteSessions($0, environment: $1) },
-            deleteBefore: { try await service.deleteBefore($0, bundleIdentifier: $1, environment: $2) },
+            deleteBefore: { try await service.deleteBefore($0, bundleIdentifiers: $1, environment: $2) },
+            changeCaptureLocation: { try await service.changeCaptureLocation($0, moveExisting: $1, environment: $2, progress: $3) },
             enforceRetention: { try await service.enforceRetention($0, now: $1, environment: $2) }
         )
     }()
@@ -42,6 +47,7 @@ extension MaintenanceServiceClient: DependencyKey {
         integritySweep: { _ in .empty },
         deleteSessions: { _, _ in 0 },
         deleteBefore: { _, _, _ in 0 },
+        changeCaptureLocation: { _, _, _, _ in 0 },
         enforceRetention: { _, _, _ in 0 }
     )
 }
@@ -95,13 +101,13 @@ actor MaintenanceService {
             try await self.recoverPending(environment: environment)
 
             let index = try await environment.persistence.screenshotFileIndex()
-            let recordedPaths = Set(index.map(\.path))
+            let recordedPaths = Set(index.map { URL(filePath: $0.path, directoryHint: .notDirectory).standardizedFileURL.path })
             let files = try await environment.fileStorage.captureFileURLs()
             // A partial belongs to a durable segment manifest. Storage recovery, not a generic
             // orphan sweep, decides whether it is resumable or disposable.
             let orphanFiles = files.filter {
                 !$0.lastPathComponent.hasSuffix(".partial.mov")
-                    && !recordedPaths.contains($0.path(percentEncoded: false))
+                    && !recordedPaths.contains($0.standardizedFileURL.path)
             }
             let existing = await environment.fileStorage.filterExistingPaths(index.map(\.path))
             let missingIDs = index.lazy.filter { !existing.contains($0.path) }.map(\.id)
@@ -126,13 +132,49 @@ actor MaintenanceService {
 
     func deleteBefore(
         _ cutoff: Date,
-        bundleIdentifier: String?,
+        bundleIdentifiers: Set<String>,
         environment: MaintenanceEnvironment
     ) async throws -> Int {
-        try await serialized(environment: environment) {
+        guard !bundleIdentifiers.isEmpty else { return 0 }
+        return try await serialized(environment: environment) {
             try await self.recoverPending(environment: environment)
-            let sessions = try await environment.persistence.sessionsStartedBefore(cutoff, bundleIdentifier)
-            return try await self.prepareAndDelete(ids: sessions.map(\.id), environment: environment)
+            let ids = try await environment.persistence.closedSessionIDsBefore(cutoff, bundleIdentifiers)
+            return try await self.prepareAndDelete(ids: ids, environment: environment)
+        }
+    }
+
+    /// A nil directory restores the default. Keep the old preference and media authoritative
+    /// until the copies are verified and every persistent reference has switched in one write.
+    func changeCaptureLocation(
+        _ directory: URL?,
+        moveExisting: Bool,
+        environment: MaintenanceEnvironment,
+        progress: @escaping CaptureMoveProgress
+    ) async throws -> Int {
+        let storage = environment.fileStorage
+        let root = try storage.prepareCaptureRoot(directory)
+        let preference = directory == nil ? nil : root
+        // No file is being migrated in this case. Do not stall a live recording or wait
+        // for the current video segment to finish just to switch future writes.
+        guard moveExisting else {
+            await acquire()
+            defer { release() }
+            await storage.selectCaptureRoot(preference)
+            return 0
+        }
+        return try await serialized(environment: environment) {
+            try await self.recoverPending(environment: environment)
+            let files = try await environment.persistence.captureFilesForMove(root)
+            let stride = max(1, files.count / 100)
+            return try await CaptureFileTransfer.move(files, into: root) { completed in
+                if completed.isMultiple(of: stride) || completed == files.count {
+                    await progress(Double(completed) / Double(files.count))
+                }
+            } commit: {
+                try await environment.persistence.commitCaptureMove(files, root)
+                await environment.storageCoordinator.captureFilesMoved(files)
+                await storage.selectCaptureRoot(preference)
+            }
         }
     }
 

@@ -1,7 +1,6 @@
 import ComposableArchitecture
 import SFSafeSymbols
 import SwiftUI
-import TranslateKit
 
 /// Sidebar column: whitelisted and stale apps with per-app capture actions, plus the
 /// "More Apps…" picker sheet.
@@ -32,27 +31,28 @@ struct AppSidebarColumn: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            Button {
+            let button = Button {
                 isShowingApplicationSelection = true
             } label: {
-                Spacer(minLength: 0)
-
                 Label("More Apps…", systemSymbol: .plusApp)
-                    .fixedSize()
-
-                Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
+            Group {
+                if #available(macOS 26.0, *) {
+                    button.buttonStyle(.glassProminent)
+                } else {
+                    button.buttonStyle(.borderedProminent)
+                }
+            }
             .controlSize(.extraLarge)
-            .background(.thinMaterial, in: .buttonBorder)
-            .padding()
+            .padding(12)
         }
         .sheet(isPresented: $isShowingApplicationSelection) {
-            ApplicationSelectionSheet(
-                disabledBundleIdentifiers: whitelistedBundleIdentifiers,
-                defaultCaptureInterval: captureConfiguration.defaultCaptureInterval,
-                whitelistApplications: actions.whitelistApps
-            )
+            ApplicationSelectionSheet(source: .whitelist(
+                excluding: whitelistedBundleIdentifiers,
+                defaultInterval: captureConfiguration.defaultCaptureInterval,
+                add: actions.whitelistApps
+            ))
         }
         .confirmationDialog(
             Text("Delete All Captures"),
@@ -108,9 +108,9 @@ struct AppSidebarColumn: View {
                 Label("Delete All Captures", systemSymbol: .trash)
             }
 
-            if let action = captureAction(for: context) {
+            if let action = context.command {
                 Button(action.title, systemSymbol: action.systemSymbol) {
-                    perform(action, for: context.app)
+                    actions.perform(action, for: context.app)
                 }
                 .tint(action.tint)
 
@@ -126,9 +126,9 @@ struct AppSidebarColumn: View {
             }
         }
         .contextMenu {
-            if let action = captureAction(for: context) {
+            if let action = context.command {
                 Button(action.title, systemSymbol: action.systemSymbol) {
-                    perform(action, for: context.app)
+                    actions.perform(action, for: context.app)
                 }
 
                 Button("Remove \(context.app.displayName) from Whitelist", systemSymbol: .minusCircle) {
@@ -161,32 +161,6 @@ struct AppSidebarColumn: View {
             isCapturing: captureConfiguration.activeCaptureBundleIdentifiers.contains(app.bundleIdentifier),
             unavailableReason: captureConfiguration.unavailableReasonsByBundleIdentifier[app.bundleIdentifier]
         )
-    }
-
-    private func captureAction(for context: AppRowContext) -> AppRowCaptureAction? {
-        guard let whitelistConfig = context.whitelistConfig else {
-            return nil
-        }
-
-        switch whitelistConfig.captureMode {
-        case .auto:
-            return whitelistConfig.isEnabled ? .pauseAuto : .resumeAuto
-        case .manual:
-            return context.isCapturing ? .stopCapture : .startCapture
-        }
-    }
-
-    private func perform(_ action: AppRowCaptureAction, for app: AppCaptureSummary) {
-        switch action {
-        case .pauseAuto:
-            actions.setCaptureState(app, false)
-        case .resumeAuto:
-            actions.setCaptureState(app, true)
-        case .startCapture:
-            actions.startCapture(app)
-        case .stopCapture:
-            actions.stopCapture(app)
-        }
     }
 
     // MARK: Derived app lists
@@ -243,47 +217,9 @@ extension AppSidebarColumn {
         var isRunning: Bool
         var isCapturing: Bool
         var unavailableReason: CaptureUnavailableReason?
-    }
 
-    private enum AppRowCaptureAction {
-        case pauseAuto
-        case resumeAuto
-        case startCapture
-        case stopCapture
-
-        var title: String {
-            switch self {
-            case .pauseAuto:
-                #tk("Pause Capture")
-            case .resumeAuto:
-                #tk("Resume Capture")
-            case .startCapture:
-                #tk("Start Capture")
-            case .stopCapture:
-                #tk("Stop Capture")
-            }
-        }
-
-        var systemSymbol: SFSymbol {
-            switch self {
-            case .pauseAuto:
-                .pauseFill
-            case .resumeAuto:
-                .playFill
-            case .startCapture:
-                .recordCircle
-            case .stopCapture:
-                .stopCircle
-            }
-        }
-
-        var tint: Color {
-            switch self {
-            case .pauseAuto, .resumeAuto:
-                .orange
-            case .startCapture, .stopCapture:
-                .red
-            }
+        var command: ViewerView.CaptureCommand? {
+            whitelistConfig.map { ViewerView.CaptureCommand(config: $0, isCapturing: isCapturing) }
         }
     }
 }

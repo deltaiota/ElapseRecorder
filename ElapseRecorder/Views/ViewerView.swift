@@ -22,10 +22,9 @@ struct ViewerView: View {
             SessionListColumn(
                 store: store,
                 settingsContext: selectedAppContext,
-                defaultCaptureInterval: captureConfiguration.defaultCaptureInterval,
                 actions: actions
             )
-            .navigationSplitViewColumnWidth(min: 200, ideal: 275)
+            .navigationSplitViewColumnWidth(min: 228, ideal: 275)
         } detail: {
             DetailPaneView(store: store)
                 .navigationSplitViewColumnWidth(min: 300, ideal: 500)
@@ -34,20 +33,17 @@ struct ViewerView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
+                    store.send(.storageManagementPresented)
                     isShowingStorageManagement = true
                 } label: {
                     Label("Manage Storage", systemSymbol: .externaldrive)
                 }
                 .help("Manage storage")
+                .disabled(store.isExporting)
             }
         }
         .sheet(isPresented: $isShowingStorageManagement) {
-            StorageManagementView(
-                store: store,
-                scopeBundleIdentifier: store.selectedBundleIdentifier,
-                scopeDisplayName: selectedApp?.displayName,
-                onClose: { isShowingStorageManagement = false }
-            )
+            StorageManagementView(store: store)
         }
     }
 
@@ -101,6 +97,51 @@ extension ViewerView {
         var unavailableReasonsByBundleIdentifier: [String: CaptureUnavailableReason] = [:]
     }
 
+    enum CaptureCommand: Equatable {
+        case pauseAuto, resumeAuto, startCapture, stopCapture
+
+        init(config: WhitelistedAppConfig, isCapturing: Bool) {
+            self = switch config.captureMode {
+            case .auto: config.isEnabled ? .pauseAuto : .resumeAuto
+            case .manual: isCapturing ? .stopCapture : .startCapture
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .pauseAuto: String(localized: "Pause Capture")
+            case .resumeAuto: String(localized: "Resume Capture")
+            case .startCapture: String(localized: "Start Capture")
+            case .stopCapture: String(localized: "Stop Capture")
+            }
+        }
+
+        var shortTitle: LocalizedStringKey {
+            switch self {
+            case .pauseAuto: "Pause"
+            case .resumeAuto: "Resume"
+            case .startCapture: "Start"
+            case .stopCapture: "Stop"
+            }
+        }
+
+        var systemSymbol: SFSymbol {
+            switch self {
+            case .pauseAuto: .pauseFill
+            case .resumeAuto: .playFill
+            case .startCapture: .recordCircle
+            case .stopCapture: .stopCircle
+            }
+        }
+
+        var tint: Color {
+            switch self {
+            case .pauseAuto, .resumeAuto: .orange
+            case .startCapture, .stopCapture: .red
+            }
+        }
+    }
+
     struct Actions {
         var whitelistApps: ([WhitelistedAppConfig]) -> Void = { _ in }
         var setCaptureState: (AppCaptureSummary, Bool) -> Void = { _, _ in }
@@ -111,6 +152,15 @@ extension ViewerView {
         var removeFromWhitelist: (AppCaptureSummary) -> Void = { _ in }
         var addToWhitelist: (AppCaptureSummary) -> Void = { _ in }
         var deleteAllCaptures: (AppCaptureSummary) -> Void = { _ in }
+
+        func perform(_ command: CaptureCommand, for app: AppCaptureSummary) {
+            switch command {
+            case .pauseAuto: setCaptureState(app, false)
+            case .resumeAuto: setCaptureState(app, true)
+            case .startCapture: startCapture(app)
+            case .stopCapture: stopCapture(app)
+            }
+        }
     }
 }
 

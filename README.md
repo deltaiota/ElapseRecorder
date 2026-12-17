@@ -44,9 +44,9 @@ The menu also includes a **Launch at Login** toggle and controls for pausing or 
 
 ## Privacy and Storage
 
-Captures stay on your Mac. By default they are stored under `~/Library/Application Support/ElapseRecorder/Captures`; you can choose another folder in Storage Management. The app's configured network connection is the Sparkle update feed hosted on GitHub Releases.
+Captures stay on your Mac. The default folder is `~/Library/Application Support/ElapseRecorder/Captures`. In **Manage Storage**, choose a different folder for new captures only or move existing captures there too. Recording pauses during a move. The app's configured network connection is the Sparkle update feed hosted on GitHub Releases.
 
-Window captures can contain private text, account details, notifications, or other sensitive material. Whitelist only apps you intend to record, review the capture location, and use the retention and deletion controls when needed.
+Window captures can contain private text, account details, notifications, or other sensitive material. Whitelist only apps you intend to record. To delete old captures, select one or more apps and a cutoff date. Only completed sessions that started before that date are removed.
 
 Screen Recording permission is required. Elapse Recorder may also request Accessibility access to distinguish visible windows from windows stowed by Stage Manager; capture still works without that optional permission.
 

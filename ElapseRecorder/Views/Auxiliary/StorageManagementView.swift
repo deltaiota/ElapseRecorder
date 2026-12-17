@@ -3,15 +3,11 @@ import ComposableArchitecture
 import Defaults
 import SFSafeSymbols
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// A storage & data-management sheet: total footprint, an integrity sweep, bulk delete of old
-/// captures, and the capture location. Uses native form controls rather than custom styling.
 struct StorageManagementView: View {
-    @Bindable var store: StoreOf<ViewerFeature>
-    var scopeBundleIdentifier: String?
-    var scopeDisplayName: String?
-    var onClose: () -> Void = {}
-
+    let store: StoreOf<ViewerFeature>
+    @Environment(\.dismiss) private var dismiss
     @Default(.customCaptureRootPath) private var customCaptureRootPath
     @Default(.retentionMaxAgeEnabled) private var retentionAgeEnabled
     @Default(.retentionMaxAgeDays) private var retentionAgeDays
@@ -19,266 +15,278 @@ struct StorageManagementView: View {
     @Default(.retentionMaxSizeMegabytes) private var retentionSizeMegabytes
     @Default(.retentionMaxCountEnabled) private var retentionCountEnabled
     @Default(.retentionMaxScreenshotCount) private var retentionMaxCount
-    @State private var bulkCutoff = Date()
-    @State private var bulkScopeBundleIdentifier: String?
-    @State private var didInitBulkScope = false
-    @State private var isConfirmingBulkDelete = false
+
+    @State private var cutoff = Date()
+    @State private var selectedIDs: Set<String>
+    @State private var isSelectingApps = false
+    @State private var isConfirmingDeletion = false
+    @State private var isConfirmingRetention = false
+    @State private var isChoosingFolder = false
+    @State private var proposedFolder: URL?
+    @State private var isConfirmingLocation = false
+
+    init(store: StoreOf<ViewerFeature>) {
+        self.store = store
+        let available = Set(store.apps.map(\.id))
+        _selectedIDs = State(initialValue: store.selectedBundleIdentifier.map { available.intersection([$0]) } ?? available)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
+            summary
             Form {
-                storageSection()
-                retentionSection()
-                maintenanceSection()
-                bulkDeleteSection()
-                captureLocationSection()
+                captureLocation
+                retention
+                integritySweep
+                bulkDeletion
             }
             .formStyle(.grouped)
+            .buttonStyle(.bordered)
+            .disabled(store.storageOperation != nil)
 
             Divider()
-
-            HStack {
-                Spacer()
-                Button("Done", action: onClose)
+            HStack(spacing: 12) {
+                feedback
+                Spacer(minLength: 0)
+                Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
+                    .disabled(store.storageOperation != nil)
             }
-            .padding(12)
+            .padding(14)
         }
-        .frame(width: 460, height: 680)
-        .onAppear {
-            if !didInitBulkScope {
-                bulkScopeBundleIdentifier = scopeBundleIdentifier
-                didInitBulkScope = true
-            }
-        }
-        .onChange(of: retentionAgeEnabled) { store.send(.enforceRetentionRequested) }
-        .onChange(of: retentionAgeDays) { store.send(.enforceRetentionRequested) }
-        .onChange(of: retentionSizeEnabled) { store.send(.enforceRetentionRequested) }
-        .onChange(of: retentionSizeMegabytes) { store.send(.enforceRetentionRequested) }
-        .onChange(of: retentionCountEnabled) { store.send(.enforceRetentionRequested) }
-        .onChange(of: retentionMaxCount) { store.send(.enforceRetentionRequested) }
-    }
-
-    // MARK: - Storage summary
-
-    @ViewBuilder
-    private func storageSection() -> some View {
-        Section("Storage") {
-            LabeledContent("Total Size", value: totalBytes.formatted(.byteCount(style: .file)))
-            LabeledContent("Screenshots", value: totalScreenshots.formatted(.number))
-            LabeledContent("Apps", value: store.apps.count.formatted(.number))
+        .frame(width: 560)
+        .frame(minHeight: 500, idealHeight: 700, maxHeight: 700)
+        .interactiveDismissDisabled(store.storageOperation != nil)
+        .onChange(of: store.apps.map(\.id)) { _, ids in selectedIDs.formIntersection(ids) }
+        .sheet(isPresented: $isSelectingApps) {
+            ApplicationSelectionSheet(source: .captures(store.apps, selection: $selectedIDs))
         }
     }
 
-    private var totalBytes: Int {
-        store.apps.reduce(0) { $0 + $1.sizeBytes }
-    }
-
-    private var totalScreenshots: Int {
-        store.apps.reduce(0) { $0 + $1.screenshotCount }
-    }
-
-    // MARK: - Retention
-
-    @ViewBuilder
-    private func retentionSection() -> some View {
-        Section {
-            Toggle(isOn: $retentionAgeEnabled) {
-                Text("Delete captures older than")
-            }
-            if retentionAgeEnabled {
-                Stepper(value: $retentionAgeDays, in: 1 ... 3650) {
-                    Text("\(retentionAgeDays) days")
-                        .monospacedDigit()
-                }
-            }
-
-            Toggle(isOn: $retentionSizeEnabled) {
-                Text("Limit total size")
-            }
-            if retentionSizeEnabled {
-                HStack {
-                    TextField("Size", value: $retentionSizeMegabytes, format: .number)
-                        .frame(width: 90)
-                        .multilineTextAlignment(.trailing)
-                        .textFieldStyle(.roundedBorder)
-                    Text("MB")
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Toggle(isOn: $retentionCountEnabled) {
-                Text("Limit screenshot count")
-            }
-            if retentionCountEnabled {
-                HStack {
-                    TextField("Count", value: $retentionMaxCount, format: .number)
-                        .frame(width: 90)
-                        .multilineTextAlignment(.trailing)
-                        .textFieldStyle(.roundedBorder)
-                    Text("screenshots")
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            HStack {
-                if store.isEnforcingRetention {
-                    ProgressView().controlSize(.small)
-                }
-                Spacer()
-                Button("Apply Now") {
-                    store.send(.enforceRetentionRequested)
-                }
-                .disabled(!isAnyRetentionLimitEnabled || store.isEnforcingRetention)
-            }
-        } header: {
-            Text("Retention")
-        } footer: {
-            Text("Oldest ended sessions are removed first to satisfy these limits. Recording sessions are never deleted. Runs automatically after each session ends.")
+    private var summary: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Text("Manage Storage")
+                .font(.title2.weight(.semibold))
+            Spacer(minLength: 0)
+            metric("Total Size", store.apps.reduce(0) { $0 + $1.sizeBytes }.formatted(.byteCount(style: .file)))
+            metric("Screenshots", store.apps.reduce(0) { $0 + $1.screenshotCount }.formatted())
+            metric("Apps", store.apps.count.formatted())
         }
+        .padding(.horizontal, 24)
+        .padding(.top, 20)
     }
 
-    private var isAnyRetentionLimitEnabled: Bool {
-        retentionAgeEnabled || retentionSizeEnabled || retentionCountEnabled
+    private func metric(_ title: LocalizedStringKey, _ value: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title).foregroundStyle(.secondary)
+            Text(value).monospacedDigit()
+        }
+        .font(.callout)
+        .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Integrity sweep
-
-    // MARK: - Maintenance
-
-    @ViewBuilder
-    private func maintenanceSection() -> some View {
-        Section {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Integrity Sweep")
-                    Text("Remove database entries whose files are missing and delete capture files no longer referenced.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer()
-
-                if store.isRunningStorageMaintenance {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button("Run") {
-                        store.send(.runIntegritySweepButtonTapped)
+    private var captureLocation: some View {
+        let location = FileStoragePaths.captureRootURL(customPath: customCaptureRootPath)
+        return Section("Capture Location") {
+            HStack(spacing: 10) {
+                FolderPathControl(url: location) { folder in
+                    if !NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path) {
+                        store.send(.storageOperationFailed(String(localized: "Could not open \(folder.path) in Finder.")))
                     }
                 }
-            }
-
-            if let result = store.storageIntegrityResult {
-                Text(integrityResultText(result))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("Maintenance")
-        }
-    }
-
-    private func integrityResultText(_ result: StorageIntegrityResult) -> String {
-        if result.isEmpty {
-            return String(localized: "No issues found.")
-        }
-        let reclaimed = result.reclaimedBytes.formatted(.byteCount(style: .file))
-        return String(
-            localized: "Removed \(result.removedRecordCount) records and \(result.removedFileCount) files · reclaimed \(reclaimed)."
-        )
-    }
-
-    // MARK: - Bulk delete
-
-    @ViewBuilder
-    private func bulkDeleteSection() -> some View {
-        Section("Delete Old Captures") {
-            DatePicker(
-                "Delete captures before",
-                selection: $bulkCutoff,
-                displayedComponents: [.date]
-            )
-
-            if !store.apps.isEmpty {
-                Picker("Scope", selection: $bulkScopeBundleIdentifier) {
-                    Text("All Apps").tag(String?.none)
-                    ForEach(store.apps) { app in
-                        Text(app.displayName).tag(String?.some(app.bundleIdentifier))
+                .accessibilityLabel("Capture Location")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contextMenu {
+                    Button("Copy Path") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(location.path, forType: .string)
                     }
                 }
-            }
-
-            Button(role: .destructive) {
-                isConfirmingBulkDelete = true
-            } label: {
-                Text("Delete Captures Before \(bulkCutoff.formatted(date: .abbreviated, time: .omitted))")
-            }
-            .disabled(store.isRunningStorageMaintenance)
-            .confirmationDialog(
-                Text("Delete these captures?"),
-                isPresented: $isConfirmingBulkDelete,
-                titleVisibility: .visible
-            ) {
-                Button("Delete", role: .destructive) {
-                    store.send(.bulkDeleteRequested(
-                        before: startOfDay(bulkCutoff),
-                        bundleIdentifier: bulkScopeBundleIdentifier
-                    ))
+                if !customCaptureRootPath.isEmpty {
+                    Button("Reset to Default") { proposeLocation(nil) }
+                        .buttonStyle(.borderless)
+                        .fixedSize()
                 }
+                Button("Choose…") { isChoosingFolder = true }
+                    .fixedSize()
+            }
+            .fileImporter(isPresented: $isChoosingFolder, allowedContentTypes: [.folder]) { result in
+                switch result {
+                case let .success(url): proposeLocation(url)
+                case let .failure(error): store.send(.storageOperationFailed(error.localizedDescription))
+                }
+            }
+            .fileDialogDefaultDirectory(location)
+            .confirmationDialog("Move existing captures?", isPresented: $isConfirmingLocation, titleVisibility: .visible) {
+                Button("Move Existing Captures") { store.send(.captureLocationRequested(proposedFolder, moveExisting: true)) }
+                Button("New Captures Only") { store.send(.captureLocationRequested(proposedFolder, moveExisting: false)) }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Sessions started before this date will be permanently deleted, along with their screenshots.")
+                let destination = proposedFolder?.path(percentEncoded: false) ?? String(localized: "Default (Application Support)")
+                Text("New captures will be saved in \(destination). Recording pauses while existing captures are moved.")
             }
         }
     }
 
-    private func startOfDay(_ date: Date) -> Date {
-        Calendar.current.startOfDay(for: date)
+    private func proposeLocation(_ url: URL?) {
+        if store.apps.isEmpty, !store.isLoading {
+            store.send(.captureLocationRequested(url, moveExisting: false))
+        } else {
+            proposedFolder = url
+            isConfirmingLocation = true
+        }
     }
 
-    // MARK: - Capture location
+    private var retention: some View {
+        Section("Retention") {
+            HStack(spacing: 12) {
+                description("After each session ends, remove the oldest completed sessions first to meet these limits.")
+                Button("Apply Now") { isConfirmingRetention = true }
+                    .fixedSize()
+                    .disabled(!retentionAgeEnabled && !retentionSizeEnabled && !retentionCountEnabled)
+                    .confirmationDialog("Apply retention limits now?", isPresented: $isConfirmingRetention, titleVisibility: .visible) {
+                        Button("Apply Now", role: .destructive) { store.send(.enforceRetentionRequested) }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Completed sessions that exceed these limits will be permanently deleted.")
+                    }
+            }
+            limit("Maximum age", enabled: $retentionAgeEnabled, value: $retentionAgeDays, unit: retentionAgeDays == 1 ? "day" : "days", maximum: 3650)
+            limit("Limit total size", enabled: $retentionSizeEnabled, value: $retentionSizeMegabytes, unit: "MB", maximum: Int.max / 1_000_000)
+            limit("Limit screenshot count", enabled: $retentionCountEnabled, value: $retentionMaxCount, unit: retentionMaxCount == 1 ? "screenshot" : "screenshots", maximum: Int.max)
+        }
+    }
+
+    private func limit(
+        _ label: LocalizedStringKey,
+        enabled: Binding<Bool>,
+        value: Binding<Int>,
+        unit: LocalizedStringKey,
+        maximum: Int
+    ) -> some View {
+        let bounded = Binding(get: { value.wrappedValue }, set: { value.wrappedValue = min(maximum, max(1, $0)) })
+        return HStack {
+            Toggle(label, isOn: enabled).toggleStyle(.checkbox)
+            Spacer()
+            HStack(spacing: 6) {
+                TextField(label, value: bounded, format: .number)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 88)
+                Stepper(label, value: bounded, in: 1 ... maximum)
+                    .controlSize(.small)
+                Text(unit)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 85, alignment: .leading)
+            }
+            .labelsHidden()
+            .disabled(!enabled.wrappedValue)
+        }
+    }
+
+    private var integritySweep: some View {
+        Section("Integrity Sweep") {
+            HStack(spacing: 12) {
+                description("Remove database entries whose files are missing and delete capture files no longer referenced.")
+                Button("Run") { store.send(.runIntegritySweepButtonTapped) }
+                    .fixedSize()
+            }
+        }
+    }
+
+    private func description(_ detail: LocalizedStringKey) -> some View {
+        Text(detail)
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var bulkDeletion: some View {
+        Section("Delete Old Captures") {
+            HStack(spacing: 10) {
+                Text(scopeTitle)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(selectedNames)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Select Apps…") { isSelectingApps = true }
+                    .disabled(store.apps.isEmpty)
+                    .fixedSize()
+            }
+            HStack(spacing: 10) {
+                DatePicker("Sessions started before", selection: $cutoff, displayedComponents: .date)
+                    .datePickerStyle(.compact)
+                Button("Delete…") { isConfirmingDeletion = true }
+                    .disabled(selectedIDs.isEmpty)
+                    .fixedSize()
+                    .confirmationDialog(
+                        Text("Delete Captures Before \(cutoff.formatted(date: .abbreviated, time: .omitted))"),
+                        isPresented: $isConfirmingDeletion, titleVisibility: .visible
+                    ) {
+                        Button("Delete", role: .destructive) {
+                            store.send(.bulkDeleteRequested(before: Calendar.current.startOfDay(for: cutoff), bundleIdentifiers: selectedIDs))
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Permanently delete completed sessions and their captures for \(selectedNames)?")
+                    }
+            }
+        }
+    }
+
+    private var selectedNames: String {
+        let apps = store.apps.filter { selectedIDs.contains($0.id) }
+        guard apps.count <= 5 else { return scopeTitle }
+        return apps.map { InstalledAppIdentity(app: $0).localizedName }.formatted(.list(type: .and))
+    }
+
+    private var scopeTitle: String {
+        if selectedIDs.isEmpty { return String(localized: "No apps selected") }
+        if selectedIDs.count == 1, let app = store.apps.first(where: { selectedIDs.contains($0.id) }) {
+            return InstalledAppIdentity(app: app).localizedName
+        }
+        if selectedIDs.count == store.apps.count { return String(localized: "All Apps") }
+        return String(localized: "\(selectedIDs.count) apps")
+    }
 
     @ViewBuilder
-    private func captureLocationSection() -> some View {
-        Section {
-            LabeledContent("Location") {
-                Text(currentLocationDescription)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-            }
-
-            HStack {
-                Button("Choose…") { chooseCaptureLocation() }
-                if !customCaptureRootPath.isEmpty {
-                    Button("Reset to Default") { customCaptureRootPath = "" }
+    private var feedback: some View {
+        if case let .movingCaptures(progress) = store.storageOperation {
+            ProgressView(value: progress) { Text("Moving Captures…") }
+                .progressViewStyle(.linear)
+                .controlSize(.small)
+        } else if store.storageOperation != nil {
+            ProgressView().controlSize(.small)
+        } else if let result = store.storageFeedback {
+            Group {
+                switch result {
+                case let .integrity(check):
+                    if check.isEmpty {
+                        Text("No issues found.")
+                    } else {
+                        let size = check.reclaimedBytes.formatted(.byteCount(style: .file))
+                        Text("Removed \(check.removedRecordCount) records and \(check.removedFileCount) files · reclaimed \(size).")
+                    }
+                case let .sessionsRemoved(count):
+                    Text("Sessions deleted: \(count)")
+                case let .moved(remaining):
+                    if remaining == 0 {
+                        Text("Captures moved.")
+                    } else {
+                        Text("Captures moved. Original files that could not be removed: \(remaining)")
+                            .foregroundStyle(.orange)
+                    }
+                case let .failure(message):
+                    Label(message, systemSymbol: .exclamationmarkTriangle)
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                        .help(message)
                 }
             }
-        } header: {
-            Text("Capture Location")
-        } footer: {
-            Text("New captures are saved here. Existing captures stay where they were saved.")
-        }
-    }
-
-    private var currentLocationDescription: String {
-        if customCaptureRootPath.isEmpty {
-            return String(localized: "Default (Application Support)")
-        }
-        return customCaptureRootPath
-    }
-
-    private func chooseCaptureLocation() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = String(localized: "Choose")
-        if panel.runModal() == .OK, let url = panel.url {
-            customCaptureRootPath = url.path(percentEncoded: false)
+            .lineLimit(3)
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
     }
 }

@@ -79,6 +79,8 @@ nonisolated struct ImageEncodingClient {
 
 nonisolated struct FileStorageClient {
     var captureRoot: @Sendable () throws -> URL
+    var prepareCaptureRoot: @Sendable (_ directory: URL?) throws -> URL
+    var selectCaptureRoot: @MainActor @Sendable (_ directory: URL?) -> Void
     var screenshotURL: @Sendable (_ session: CaptureSession, _ window: MonitoredWindow, _ capturedAt: Date, _ format: CaptureImageFormat) throws -> URL
     var write: @Sendable (_ data: Data, _ url: URL) async throws -> Int
     var deleteSessionCaptures: @Sendable (_ bundleIdentifier: String, _ sessionID: UUID) async throws -> Void
@@ -93,7 +95,7 @@ nonisolated struct FileStorageClient {
     var fileSize: @Sendable (_ url: URL) async throws -> Int
     var availableCapacity: @Sendable () async throws -> Int64
     var probeWritable: @Sendable () async throws -> Void
-    /// All regular files under the capture root(s), used by the integrity sweep to find orphans.
+    /// Only files in the recorder's storage layout are candidates for an orphan sweep.
     var captureFileURLs: @Sendable () async throws -> [URL]
     /// Of the given absolute paths, those that still exist on disk (root-agnostic existence
     /// check so records written under a previous capture location aren't wrongly pruned).
@@ -112,7 +114,9 @@ nonisolated struct PersistenceClient {
     var deleteApp: @Sendable (_ bundleIdentifier: String) async throws -> Void
     var deleteScreenshots: @Sendable (_ ids: [UUID]) async throws -> Void
     var screenshotFileIndex: @Sendable () async throws -> [ScreenshotFileReference]
-    var sessionsStartedBefore: @Sendable (_ cutoff: Date, _ bundleIdentifier: String?) async throws -> [CaptureSessionSummary]
+    var captureFilesForMove: @Sendable (_ directory: URL) async throws -> [CaptureFileTransfer.File]
+    var commitCaptureMove: @Sendable (_ files: [CaptureFileTransfer.File], _ directory: URL) async throws -> Void
+    var closedSessionIDsBefore: @Sendable (_ cutoff: Date, _ bundleIdentifiers: Set<String>) async throws -> [UUID]
     var screenshotPathsForSession: @Sendable (_ sessionID: UUID) async throws -> [String]
     var screenshotPathsForApp: @Sendable (_ bundleIdentifier: String) async throws -> [String]
     var endedSessionsOldestFirst: @Sendable () async throws -> [CaptureSessionSummary]

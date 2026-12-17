@@ -14,6 +14,15 @@ import UniformTypeIdentifiers
 extension FileStorageClient: DependencyKey {
     static let liveValue = Self(
         captureRoot: FileStoragePaths.captureRoot,
+        prepareCaptureRoot: { directory in
+            let root = (directory ?? FileStoragePaths.defaultCaptureRoot).standardizedFileURL
+            guard root.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
+            try FileStorageClient.probeWritable(in: root)
+            return root
+        },
+        selectCaptureRoot: { directory in
+            Defaults[.customCaptureRootPath] = directory?.path ?? ""
+        },
         screenshotURL: { session, window, capturedAt, format in
             let timestamp = CaptureFilenameFormatter.string(from: capturedAt)
             let directory = try FileStoragePaths.sessionDirectory(
@@ -148,6 +157,11 @@ extension FileStorageClient: DependencyKey {
             reportIssue("FileStorageClient.captureRoot is unimplemented")
             throw CaptureEngineError.persistenceUnavailable
         },
+        prepareCaptureRoot: { _ in
+            reportIssue("FileStorageClient.prepareCaptureRoot is unimplemented")
+            throw CaptureEngineError.persistenceUnavailable
+        },
+        selectCaptureRoot: { _ in reportIssue("FileStorageClient.selectCaptureRoot is unimplemented") },
         screenshotURL: { _, _, _, _ in
             reportIssue("FileStorageClient.screenshotURL is unimplemented")
             throw CaptureEngineError.persistenceUnavailable
@@ -282,54 +296,65 @@ nonisolated enum AccessibilityWindowInspector {
 }
 
 nonisolated enum FileStoragePaths {
-    /// The active capture root. Honors a user-chosen custom location (Defaults) for new
-    /// captures; falls back to the default Application Support location.
-    static func captureRoot() throws -> URL {
-        if let custom = customCaptureRoot() {
-            try FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)
-            return custom
-        }
-        return try defaultCaptureRoot()
+    static let defaultCaptureRoot = URL.applicationSupportDirectory
+        .appending(path: "ElapseRecorder/Captures", directoryHint: .isDirectory)
+
+    /// Resolve without creating a folder when only displaying the current location.
+    static func captureRootURL(customPath: String) -> URL {
+        guard !customPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return defaultCaptureRoot }
+        return URL(filePath: customPath, directoryHint: .isDirectory)
     }
 
-    static func defaultCaptureRoot() throws -> URL {
-        let base = try FileManager.default.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
-        let root = base.appending(path: "ElapseRecorder/Captures", directoryHint: .isDirectory)
+    static func captureRoot() throws -> URL {
+        let root = captureRootURL(customPath: Defaults[.customCaptureRootPath])
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         return root
     }
 
-    /// The user-chosen capture root, or nil when using the default. Empty/blank means default.
-    static func customCaptureRoot() -> URL? {
-        let path = Defaults[.customCaptureRootPath].trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !path.isEmpty else { return nil }
-        return URL(filePath: path, directoryHint: .isDirectory)
+    /// A chosen folder can already contain unrelated documents, images or movies. Never
+    /// consider them orphans just because they aren't in the capture database.
+    static func allCaptureFileURLs() -> [URL] {
+        let active = captureRootURL(customPath: Defaults[.customCaptureRootPath])
+        var files = captureFileURLs(in: active)
+        if active != defaultCaptureRoot {
+            files.append(contentsOf: captureFileURLs(in: defaultCaptureRoot))
+        }
+        return files
     }
 
-    /// Every regular file under the active capture root and (if different) the default root, so
-    /// the integrity sweep can find orphan files even after the capture location has changed.
-    static func allCaptureFileURLs() -> [URL] {
-        var roots: [URL] = []
-        if let active = try? captureRoot() { roots.append(active) }
-        if let fallback = try? defaultCaptureRoot(), !roots.contains(fallback) { roots.append(fallback) }
-
+    static func captureFileURLs(in root: URL) -> [URL] {
+        guard let enumerator = FileManager.default.enumerator(
+            at: root,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else { return [] }
         var urls: [URL] = []
-        for root in roots {
-            guard let enumerator = FileManager.default.enumerator(
-                at: root,
-                includingPropertiesForKeys: [.isRegularFileKey],
-                options: [.skipsHiddenFiles]
-            ) else { continue }
-
-            for case let url as URL in enumerator {
-                let isRegular = (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false
-                if isRegular { urls.append(url) }
+        for case let url as URL in enumerator {
+            let depth = enumerator.level
+            if depth == 2, UUID(uuidString: url.lastPathComponent) == nil {
+                enumerator.skipDescendants()
+                continue
             }
+            guard depth >= 3, (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+            let parent = url.deletingLastPathComponent()
+            let stem = url.deletingPathExtension().lastPathComponent
+            switch (depth, url.pathExtension.lowercased()) {
+            case (5, "heic"), (5, "png"):
+                guard parent.deletingLastPathComponent().lastPathComponent == "Spool",
+                      UUID(uuidString: parent.lastPathComponent) != nil, UUID(uuidString: stem) != nil else { continue }
+            case (5, "mov"):
+                guard parent.lastPathComponent == "Segments", parent.deletingLastPathComponent().lastPathComponent == "Media",
+                      UUID(uuidString: stem) != nil else { continue }
+            case (4, "heic"), (4, "png"):
+                guard parent.lastPathComponent.hasPrefix("window-") else { continue }
+            case (3, "mov"):
+                guard stem.hasPrefix("window-") else { continue }
+            default:
+                continue
+            }
+            // Directory enumeration can expand aliases such as /var to /private/var.
+            // Keep the same root spelling used when creating the database records.
+            urls.append(root.appending(path: url.pathComponents.suffix(depth).joined(separator: "/"), directoryHint: .notDirectory))
         }
         return urls
     }

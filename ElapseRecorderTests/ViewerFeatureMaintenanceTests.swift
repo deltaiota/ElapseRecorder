@@ -30,31 +30,32 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
         store.exhaustivity = .off
 
         await store.send(.runIntegritySweepButtonTapped) {
-            $0.isRunningStorageMaintenance = true
+            $0.storageOperation = .integritySweep
         }
         await store.skipReceivedActions()
 
         XCTAssertEqual(deletedRecordIDs.value, [missingID])
         XCTAssertEqual(removedFileURLs.value, [orphanURL])
         XCTAssertEqual(
-            store.state.storageIntegrityResult,
-            StorageIntegrityResult(removedRecordCount: 1, removedFileCount: 1, reclaimedBytes: 20)
+            store.state.storageFeedback,
+            .integrity(StorageIntegrityResult(removedRecordCount: 1, removedFileCount: 1, reclaimedBytes: 20))
         )
-        XCTAssertFalse(store.state.isRunningStorageMaintenance)
+        XCTAssertNil(store.state.storageOperation)
     }
 
     @MainActor
     func testBulkDeleteRemovesMatchingSessionsFilesAndRecords() async throws {
         let sessionID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-0000000000B1"))
+        let scope = Set(["com.example.Paint", "com.example.Draw"])
         let deletedSessionIDs = LockIsolated<[UUID]>([])
         let removedFileURLs = LockIsolated<[URL]>([])
 
         let store = TestStore(initialState: ViewerFeature.State()) {
             ViewerFeature()
         } withDependencies: {
-            $0.maintenanceServiceClient.deleteBefore = { cutoff, bundleIdentifier, _ in
+            $0.maintenanceServiceClient.deleteBefore = { cutoff, bundleIdentifiers, _ in
                 XCTAssertEqual(cutoff, Date(timeIntervalSince1970: 500))
-                XCTAssertNil(bundleIdentifier)
+                XCTAssertEqual(bundleIdentifiers, scope)
                 deletedSessionIDs.setValue([sessionID])
                 removedFileURLs.setValue([
                     URL(filePath: "/captures/1.heic"),
@@ -66,8 +67,8 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.bulkDeleteRequested(before: Date(timeIntervalSince1970: 500), bundleIdentifier: nil)) {
-            $0.isRunningStorageMaintenance = true
+        await store.send(.bulkDeleteRequested(before: Date(timeIntervalSince1970: 500), bundleIdentifiers: scope)) {
+            $0.storageOperation = .bulkDelete
         }
         await store.skipReceivedActions()
 
@@ -76,7 +77,8 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
             removedFileURLs.value,
             [URL(filePath: "/captures/1.heic"), URL(filePath: "/captures/2.heic")]
         )
-        XCTAssertFalse(store.state.isRunningStorageMaintenance)
+        XCTAssertNil(store.state.storageOperation)
+        XCTAssertEqual(store.state.storageFeedback, .sessionsRemoved(1))
     }
 
     @MainActor
@@ -121,13 +123,14 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
         store.exhaustivity = .off
 
         await store.send(.enforceRetentionRequested) {
-            $0.isEnforcingRetention = true
+            $0.storageOperation = .retention
         }
         await store.skipReceivedActions()
 
         // Deleting the two oldest leaves 5 <= 8.
         XCTAssertEqual(deleted.value, [sessions[0].id, sessions[1].id])
-        XCTAssertFalse(store.state.isEnforcingRetention)
+        XCTAssertNil(store.state.storageOperation)
+        XCTAssertEqual(store.state.storageFeedback, .sessionsRemoved(2))
     }
 
     @MainActor
@@ -140,6 +143,45 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
 
         // With no active limits the request is ignored: no state change, no effects.
         await store.send(.enforceRetentionRequested)
+    }
+
+    @MainActor
+    func testEmptyScopeAndExportNeverStartDestructiveMaintenance() async {
+        let store = TestStore(initialState: ViewerFeature.State()) { ViewerFeature() }
+        await store.send(.bulkDeleteRequested(before: .distantFuture, bundleIdentifiers: []))
+
+        var exporting = ViewerFeature.State()
+        exporting.isExporting = true
+        let busy = TestStore(initialState: exporting) { ViewerFeature() }
+        await busy.send(.captureLocationRequested(nil, moveExisting: true))
+        await busy.send(.bulkDeleteRequested(before: .distantFuture, bundleIdentifiers: ["com.example.Draw"]))
+    }
+
+    @MainActor
+    func testMoveInvalidatesOldPreviewAndReloadsLibraryOnlyAfterSuccess() async {
+        var initial = ViewerFeature.State()
+        initial.quickLookURL = URL(filePath: "/previous/frame.heic")
+        let root = URL(filePath: "/new", directoryHint: .isDirectory)
+        let store = TestStore(initialState: initial) { ViewerFeature() } withDependencies: {
+            $0.maintenanceServiceClient.changeCaptureLocation = { destination, move, _, progress in
+                XCTAssertEqual(destination, root)
+                XCTAssertTrue(move)
+                await progress(0.5)
+                return 1
+            }
+            $0.persistenceClient.apps = { [] }
+        }
+        await store.send(.captureLocationRequested(root, moveExisting: true)) {
+            $0.quickLookURL = nil
+            $0.storageOperation = .movingCaptures(nil)
+        }
+        await store.receive(.captureMoveProgress(0.5)) { $0.storageOperation = .movingCaptures(0.5) }
+        await store.receive(.captureLocationChanged(remainingOriginals: 1)) {
+            $0.storageOperation = nil
+            $0.storageFeedback = .moved(remainingOriginals: 1)
+        }
+        await store.receive(.refresh)
+        await store.receive(.appsLoaded([]))
     }
 
     func testRetentionPolicySelectsByAgeAndSize() {

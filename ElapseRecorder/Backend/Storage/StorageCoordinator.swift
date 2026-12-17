@@ -9,6 +9,7 @@ nonisolated struct StorageCoordinatorClient {
     var recover: @Sendable () async -> Void
     var setCompactionSuspended: @Sendable (_ suspended: Bool) async -> Void
     var beginMaintenance: @Sendable () async -> StorageMaintenanceLease
+    var captureFilesMoved: @Sendable (_ files: [CaptureFileTransfer.File]) async -> Void
     var endMaintenance: @Sendable (_ lease: StorageMaintenanceLease) async throws -> Void
 }
 
@@ -33,6 +34,7 @@ extension StorageCoordinatorClient: DependencyKey {
         recover: {},
         setCompactionSuspended: { _ in },
         beginMaintenance: { StorageMaintenanceLease(id: UUID()) },
+        captureFilesMoved: { _ in },
         endMaintenance: { _ in }
     )
 
@@ -45,6 +47,7 @@ extension StorageCoordinatorClient: DependencyKey {
             recover: { await coordinator.recover() },
             setCompactionSuspended: { await coordinator.setCompactionSuspended($0) },
             beginMaintenance: { await coordinator.beginMaintenance() },
+            captureFilesMoved: { await coordinator.captureFilesMoved($0) },
             endMaintenance: { try await coordinator.endMaintenance($0) }
         )
     }
@@ -280,6 +283,30 @@ actor StorageCoordinator {
             await waitForStateTransition(after: observedGeneration)
         }
         return lease
+    }
+
+    /// An open window can still have unsealed frames when the maintenance lease is acquired.
+    /// The next seal and the next segment commit must both use the relocated spool URLs.
+    func captureFilesMoved(_ files: [CaptureFileTransfer.File]) {
+        guard !knownSpoolBytes.isEmpty || !accumulators.isEmpty || !deferredFrames.isEmpty else { return }
+        var moved: [URL: URL] = [:]
+        for file in files where file.source.pathExtension.lowercased() == "heic" {
+            moved[file.source] = file.destination
+            if let bytes = knownSpoolBytes.removeValue(forKey: file.source) {
+                knownSpoolBytes[file.destination] = bytes
+            }
+        }
+        func update(_ batches: inout [WindowKey: [StoredSpoolFrame]]) {
+            for batch in batches.values.indices {
+                for index in batches.values[batch].indices {
+                    if let destination = moved[batches.values[batch][index].spoolURL] {
+                        batches.values[batch][index].registration.spoolURL = destination
+                    }
+                }
+            }
+        }
+        update(&accumulators)
+        update(&deferredFrames)
     }
 
     func endMaintenance(_ lease: StorageMaintenanceLease) throws {

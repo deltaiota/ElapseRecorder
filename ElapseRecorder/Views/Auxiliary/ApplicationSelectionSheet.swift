@@ -1,498 +1,323 @@
 import AppKit
 import SFSafeSymbols
 import SwiftUI
-import TranslateKit
 import UniformTypeIdentifiers
 
 struct ApplicationSelectionSheet: View {
+    enum Source {
+        case whitelist(excluding: Set<String>, defaultInterval: TimeInterval, add: ([WhitelistedAppConfig]) -> Void)
+        case captures([AppCaptureSummary], selection: Binding<Set<String>>)
+    }
+
+    let source: Source
     @Environment(\.dismiss) private var dismiss
-
-    let disabledBundleIdentifiers: Set<String>
-    let defaultCaptureInterval: TimeInterval
-    let whitelistApplications: ([WhitelistedAppConfig]) -> Void
-
-    @State private var currentRunningApplications: [ApplicationSelectionCandidate] = []
-    @State private var installedApplications: [ApplicationSelectionCandidate] = []
-    @State private var chosenFileApplications: [ApplicationSelectionCandidate] = []
-    @State private var selectedBundleIdentifiers: Set<String> = []
-    @State private var searchText = ""
-    @State private var isImportingApplications = false
+    @State private var model: ApplicationSelectionModel
+    @State private var focusedID: String?
+    @State private var catalog = ApplicationCatalog()
+    @State private var isImporting = false
     @State private var importError: String?
-    @State private var refreshAnimationTrigger = 0
+
+    init(source: Source) {
+        self.source = source
+        switch source {
+        case .whitelist:
+            _model = State(initialValue: ApplicationSelectionModel())
+        case let .captures(_, selection):
+            _model = State(initialValue: ApplicationSelectionModel(selection: selection.wrappedValue))
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            List(selection: selectionBinding) {
-                if let importError {
-                    Label(importError, systemSymbol: .exclamationmarkTriangle)
-                        .foregroundStyle(.orange)
+            VStack(spacing: 0) {
+                if model.visibleGroups.isEmpty {
+                    emptyResults.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    table
                 }
-
-                ForEach(sections) { section in
-                    Section {
-                        ForEach(section.candidates) { candidate in
-                            candidateRow(candidate)
-                                .tag(candidate.bundleIdentifier)
-                                .disabled(isDisabled(candidate))
-                        }
-                    } header: {
-                        switch section.source {
-                        case .running:
-                            HStack {
-                                Text(section.title)
-
-                                Button {
-                                    refreshRunningApplications()
-                                    refreshAnimationTrigger += 1
-                                } label: {
-                                    Image(systemSymbol: .arrowCounterclockwise)
-                                        .symbolEffect(.rotate, options: .speed(8), value: refreshAnimationTrigger)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        default: Text(section.title)
-                        }
-                    }
-                }
+                selectionBar
             }
-            .overlay(alignment: .center) {
-                if sections.isEmpty {
-                    ContentUnavailableView(
-                        unavailableTitle,
-                        systemSymbol: .appBadge,
-                        description: Text(unavailableDescription)
-                    )
-                }
-            }
-            .navigationTitle("Whitelist Applications")
-            .safeAreaInset(edge: .bottom) {
-                HStack(spacing: 12) {
-                    TextField("Search Applications", text: $searchText)
-                        .textFieldStyle(.roundedBorder)
-
-                    Text(selectionSummary)
-                        .foregroundStyle(.secondary)
-                }
-                .padding()
-                .background(.bar)
-            }
+            .navigationTitle(isAdding ? Text("Whitelist Applications") : Text("Select Apps"))
             .toolbar {
                 ToolbarItem {
-                    Button("Choose App Files…", systemSymbol: .folderBadgePlus) {
-                        isImportingApplications = true
+                    HStack(spacing: 8) {
+                        searchField.frame(width: isAdding ? 200 : 265)
+                        if isAdding {
+                            Button("Refresh", systemSymbol: .arrowCounterclockwise) { refreshRunning() }
+                                .help("Refresh")
+                            Button("Choose App Files…", systemSymbol: .folderBadgePlus) { isImporting = true }
+                                .help("Choose App Files…")
+                        }
                     }
-                    .controlSize(.large)
+                    .labelStyle(.iconOnly)
                 }
-
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(TK.Action.cancel) {
-                        dismiss()
-                    }
-                    .controlSize(.large)
+                    Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
-
-                ToolbarItem(placement: .primaryAction) {
-                    Button(addButtonTitle) {
-                        whitelistSelectedApplications()
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(action: confirm) {
+                        if isAdding { Text("Add to Whitelist") } else { Text("Done") }
                     }
-                    .controlSize(.large)
-                    .disabled(selectableSelectedBundleIdentifiers.isEmpty)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(isAdding && model.selection.isEmpty)
                 }
             }
         }
-        .frame(minWidth: 620, minHeight: 560)
-        .task {
-            refreshRunningApplications()
-            installedApplications = await Task.detached(priority: .userInitiated) {
-                ApplicationSelectionCandidate.installedApplications()
-            }.value
+        .frame(width: 560, height: isAdding ? 480 : 390)
+        .onChange(of: captures, initial: true) {
+            if let captures { model.updateCaptures(captures) }
         }
-        .fileImporter(
-            isPresented: $isImportingApplications,
-            allowedContentTypes: [.applicationBundle],
-            allowsMultipleSelection: true
-        ) { result in
+        .onChange(of: excludedIDs) { model.update(catalog.groups, excluding: excludedIDs) }
+        .onChange(of: model.matchingIDs) {
+            if let focusedID, !model.matchingIDs.contains(focusedID) { self.focusedID = nil }
+        }
+        .task {
+            guard isAdding else { return }
+            refreshRunning()
+            let installed = await ApplicationCatalog.installedApplications()
+            guard !Task.isCancelled else { return }
+            catalog.installed = installed
+            model.update(catalog.groups, excluding: excludedIDs)
+        }
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.applicationBundle], allowsMultipleSelection: true) { result in
             importApplications(result)
         }
-        .fileDialogDefaultDirectory(Self.defaultApplicationsDirectory)
+        .fileDialogDefaultDirectory(.applicationDirectory)
     }
 
     @ViewBuilder
-    private func candidateRow(_ candidate: ApplicationSelectionCandidate) -> some View {
-        HStack(spacing: 10) {
-            AppIconView(icon: candidate.icon)
-                .frame(width: 32, height: 32)
+    private var searchField: some View {
+        let field = ApplicationSearchField(text: $model.searchText)
+        if #available(macOS 26.0, *) {
+            field.glassEffect(.regular.interactive())
+        } else {
+            field
+        }
+    }
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(candidate.displayName)
+    private var table: some View {
+        Table(of: ApplicationSelectionModel.Item.self, selection: $focusedID) {
+            TableColumn("Apps") { item in
+                applicationRow(item)
+            }
+            .width(min: 180, ideal: 235)
+            if !isAdding {
+                TableColumn("Sessions") { item in
+                    if let capture = model.captureSummaries[item.id] { metric(capture.sessionCount.formatted()) }
+                }
+                .width(62)
+                TableColumn("Screenshots") { item in
+                    if let capture = model.captureSummaries[item.id] { metric(capture.screenshotCount.formatted()) }
+                }
+                .width(86)
+                TableColumn("Disk Space") { item in
+                    if let capture = model.captureSummaries[item.id] { metric(capture.sizeBytes.formatted(.byteCount(style: .file))) }
+                }
+                .width(86)
+            }
+        } rows: {
+            ForEach(model.visibleGroups) { group in
+                if let title = group.id.title {
+                    Section(title) {
+                        ForEach(group.items) { TableRow($0) }
+                    }
+                } else {
+                    ForEach(group.items) { TableRow($0) }
+                }
+            }
+        }
+        .tableColumnHeaders(isAdding ? .hidden : .visible)
+        .environment(\.defaultMinListRowHeight, 46)
+        .onKeyPress(.space) {
+            guard let focusedID, model.matchingIDs.contains(focusedID) else { return .ignored }
+            model.setSelected(!model.selection.contains(focusedID), id: focusedID)
+            return .handled
+        }
+    }
+
+    private func applicationRow(_ item: ApplicationSelectionModel.Item) -> some View {
+        let enabled = model.selectableIDs.contains(item.id)
+        let selected = Binding(
+            get: { !enabled || model.selection.contains(item.id) },
+            set: { model.setSelected($0, id: item.id) }
+        )
+        // A checkbox with a two-line label aligns to the first baseline instead of the row center.
+        return HStack(spacing: 6) {
+            Toggle(item.displayName, isOn: selected)
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+                .accessibilityHint(Text(item.id))
+            Button {
+                selected.wrappedValue.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    ApplicationIcon(url: item.appURL)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.displayName).help(item.displayName)
+                        Text(item.id)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .help(item.id)
+                    }
                     .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if !enabled {
+                        Text("Added").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+        }
+        .disabled(!enabled)
+    }
 
-                Text(candidate.bundleIdentifier)
+    private func metric(_ value: String) -> some View {
+        Text(value)
+            .monospacedDigit()
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .help(value)
+    }
+
+    private var selectionBar: some View {
+        let select: LocalizedStringKey = model.isFiltering ? "Select All Matches" : "Select All"
+        let deselect: LocalizedStringKey = model.isFiltering ? "Deselect All Matches" : "Deselect All"
+        return VStack(alignment: .leading, spacing: 8) {
+            if let importError {
+                Label(importError, systemSymbol: .exclamationmarkTriangle).foregroundStyle(.orange)
+            }
+            HStack(spacing: 8) {
+                Button(select) { model.setAllMatching(true) }
+                    .disabled(model.matchingIDs.isSubset(of: model.selection))
+                Button(deselect) { model.setAllMatching(false) }
+                    .disabled(model.selection.isDisjoint(with: model.matchingIDs))
+                Spacer()
+                Text("\(model.selection.count) applications selected")
                     .foregroundStyle(.secondary)
-                    .font(.caption)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            if isDisabled(candidate) {
-                Label("Added", systemSymbol: .checkmarkCircle)
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
     }
 
-    private var sections: [ApplicationSelectionSection] {
-        ApplicationSelectionSource.allCases.compactMap { source in
-            let candidates = filteredCandidates(for: source)
-            guard !candidates.isEmpty else { return nil }
-            return ApplicationSelectionSection(source: source, candidates: candidates)
+    @ViewBuilder
+    private var emptyResults: some View {
+        if !model.groups.isEmpty {
+            ContentUnavailableView("No matching applications", systemSymbol: .appDashed, description: Text("Try a different application name or bundle identifier."))
+        } else {
+            ContentUnavailableView("No applications available", systemSymbol: .appDashed, description: isAdding ? Text("Choose application files manually if the application you want is not listed.") : nil)
         }
     }
 
-    private func filteredCandidates(for source: ApplicationSelectionSource) -> [ApplicationSelectionCandidate] {
-        mergedCandidates
-            .filter { $0.primarySource == source }
-            .filter { searchText.isEmpty || $0.matches(searchText) }
-            .sortedByDisplayName()
+    private var captures: [AppCaptureSummary]? {
+        guard case let .captures(apps, _) = source else { return nil }
+        return apps
     }
 
-    private var mergedCandidates: [ApplicationSelectionCandidate] {
-        var candidatesByBundleIdentifier: [String: ApplicationSelectionCandidate] = [:]
-
-        func upsert(_ candidate: ApplicationSelectionCandidate) {
-            if let existing = candidatesByBundleIdentifier[candidate.bundleIdentifier] {
-                candidatesByBundleIdentifier[candidate.bundleIdentifier] = existing.merging(candidate)
-            } else {
-                candidatesByBundleIdentifier[candidate.bundleIdentifier] = candidate
-            }
-        }
-
-        for candidate in chosenFileApplications {
-            upsert(candidate)
-        }
-
-        for application in currentRunningApplications {
-            upsert(application)
-        }
-
-        for application in installedApplications {
-            upsert(application)
-        }
-
-        return Array(candidatesByBundleIdentifier.values)
+    private var excludedIDs: Set<String> {
+        guard case let .whitelist(excluding, _, _) = source else { return [] }
+        return excluding
     }
 
-    private var selectionBinding: Binding<Set<String>> {
-        Binding {
-            selectedBundleIdentifiers
-        } set: { bundleIdentifiers in
-            selectedBundleIdentifiers = bundleIdentifiers.subtracting(disabledBundleIdentifiers)
-        }
-    }
+    private var isAdding: Bool { captures == nil }
 
-    private var selectableSelectedBundleIdentifiers: Set<String> {
-        selectedBundleIdentifiers.subtracting(disabledBundleIdentifiers)
-    }
-
-    private var selectedCandidates: [ApplicationSelectionCandidate] {
-        mergedCandidates
-            .filter { selectableSelectedBundleIdentifiers.contains($0.bundleIdentifier) }
-            .sortedByDisplayName()
-    }
-
-    private func whitelistSelectedApplications() {
-        let configs = selectedCandidates.map {
-            WhitelistedAppConfig(
-                bundleIdentifier: $0.bundleIdentifier,
-                displayName: $0.displayName,
-                captureInterval: defaultCaptureInterval,
-                isEnabled: true
-            )
-        }
-
-        whitelistApplications(configs)
-        dismiss()
+    private func refreshRunning() {
+        catalog.refreshRunning()
+        model.update(catalog.groups, excluding: excludedIDs)
     }
 
     private func importApplications(_ result: Result<[URL], Error>) {
         do {
-            let imported = try result.get().compactMap(ApplicationSelectionCandidate.appFile)
-            chosenFileApplications = chosenFileApplications.merging(imported)
-            selectedBundleIdentifiers.formUnion(
-                imported
-                    .map(\.bundleIdentifier)
-                    .filter { !disabledBundleIdentifiers.contains($0) }
-            )
-            importError = imported.isEmpty ? #tk("No usable app bundles were found.") : nil
+            let items = try catalog.choose(result.get())
+            model.update(catalog.groups, excluding: excludedIDs)
+            for item in items { model.setSelected(true, id: item.id) }
+            importError = items.isEmpty ? String(localized: "No usable app bundles were found.") : nil
         } catch {
             importError = error.localizedDescription
         }
     }
 
-    private func refreshRunningApplications() {
-        currentRunningApplications = ApplicationSelectionCandidate.runningApplications()
-    }
-
-    private func isDisabled(_ candidate: ApplicationSelectionCandidate) -> Bool {
-        disabledBundleIdentifiers.contains(candidate.bundleIdentifier)
-    }
-
-    private static var defaultApplicationsDirectory: URL {
-        FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
-            ?? URL(fileURLWithPath: "/Applications", isDirectory: true)
-    }
-
-    private var unavailableTitle: String {
-        searchText.isEmpty ? #tk("No applications available") : #tk("No matching applications")
-    }
-
-    private var unavailableDescription: String {
-        searchText.isEmpty
-            ? #tk("Choose application files manually if the application you want is not listed.")
-            : #tk("Try a different application name or bundle identifier.")
-    }
-
-    private var addButtonTitle: String {
-        #tk("Whitelist \(selectableSelectedBundleIdentifiers.count) Apps")
-    }
-
-    private var selectionSummary: String {
-        #tk("\(selectableSelectedBundleIdentifiers.count) applications selected")
+    private func confirm() {
+        switch source {
+        case let .whitelist(_, interval, add):
+            add(model.whitelistConfigs(defaultInterval: interval))
+        case let .captures(apps, selection):
+            selection.wrappedValue = model.selection.intersection(apps.lazy.map(\.id))
+        }
+        dismiss()
     }
 }
 
-private struct ApplicationSelectionSection: Identifiable {
-    let source: ApplicationSelectionSource
-    let candidates: [ApplicationSelectionCandidate]
-
-    var id: ApplicationSelectionSource {
-        source
-    }
-
-    var title: String {
-        source.sectionTitle
-    }
-}
-
-private nonisolated struct ApplicationSelectionCandidate: Identifiable, Hashable {
-    var id: String {
-        bundleIdentifier
-    }
-
-    var bundleIdentifier: String
-    var displayName: String
-    var appURL: URL?
-    var sources: Set<ApplicationSelectionSource>
-
-    @MainActor
-    var icon: NSImage? {
-        InstalledAppIdentity.icon(appURL: appURL)
-    }
-
-    var primarySource: ApplicationSelectionSource {
-        ApplicationSelectionSource.allCases.first { sources.contains($0) } ?? .installed
-    }
-
-    @MainActor
-    var sourceItems: [CountSummary.Item] {
-        sources.sortedByDisplayOrder().map {
-            .init(text: $0.badgeTitle, systemSymbol: $0.systemSymbol)
-        }
-    }
-
-    @MainActor
-    static func runningApplications() -> [Self] {
-        NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular }
-            .compactMap(runningApplication)
-            .merging([])
-            .sortedByDisplayName()
-    }
-
-    @MainActor
-    private static func runningApplication(_ application: NSRunningApplication) -> Self? {
-        guard let bundleIdentifier = application.bundleIdentifier else { return nil }
-
-        let appURL = application.bundleURL
-            ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier)
-        let recordedName = application.localizedName ?? bundleIdentifier
-        let identity = InstalledAppIdentity(
-            bundleIdentifier: bundleIdentifier,
-            recordedName: recordedName,
-            appURL: appURL
-        )
-
-        return Self(
-            bundleIdentifier: bundleIdentifier,
-            displayName: identity.localizedName,
-            appURL: identity.appURL,
-            sources: [.running]
-        )
-    }
-
-    nonisolated static func appFile(_ url: URL) -> Self? {
-        let didStartAccessing = url.startAccessingSecurityScopedResource()
-        defer {
-            if didStartAccessing {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        guard let bundle = Bundle(url: url),
-              let bundleIdentifier = bundle.bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !bundleIdentifier.isEmpty
-        else { return nil }
-
-        return Self(
-            bundleIdentifier: bundleIdentifier,
-            displayName: InstalledAppIdentity.localizedName(appURL: url) ?? bundleIdentifier,
-            appURL: url,
-            sources: [.chosenFile]
-        )
-    }
-
-    nonisolated static func installedApplications() -> [Self] {
-        FileManager.default.urls(for: .applicationDirectory, in: [.localDomainMask, .userDomainMask, .systemDomainMask])
-            .flatMap(applications(in:))
-            .merging([])
-            .sortedByDisplayName()
-    }
-
-    func merging(_ candidate: Self) -> Self {
-        Self(
-            bundleIdentifier: bundleIdentifier,
-            displayName: bestDisplayName(comparedWith: candidate),
-            appURL: appURL ?? candidate.appURL,
-            sources: sources.union(candidate.sources)
-        )
-    }
-
-    func matches(_ query: String) -> Bool {
-        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedQuery.isEmpty else { return true }
-
-        return displayName.localizedStandardContains(trimmedQuery)
-            || bundleIdentifier.localizedStandardContains(trimmedQuery)
-            || (appURL?.path(percentEncoded: false).localizedStandardContains(trimmedQuery) ?? false)
-    }
-
-    private func bestDisplayName(comparedWith candidate: Self) -> String {
-        if sources.contains(.chosenFile) || sources.contains(.installed) {
-            return displayName
-        }
-        if candidate.sources.contains(.chosenFile) || candidate.sources.contains(.installed) {
-            return candidate.displayName
-        }
-        return displayName.localizedStandardCompare(candidate.displayName) == .orderedAscending
-            ? displayName
-            : candidate.displayName
-    }
-
-    private nonisolated static func applications(in directory: URL) -> [Self] {
-        guard FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)),
-              let enumerator = FileManager.default.enumerator(
-                  at: directory,
-                  includingPropertiesForKeys: [.isApplicationKey, .isPackageKey, .localizedNameKey],
-                  options: [.skipsHiddenFiles, .skipsPackageDescendants]
-              )
-        else { return [] }
-
-        return enumerator
-            .compactMap { $0 as? URL }
-            .filter { $0.pathExtension == "app" }
-            .compactMap { url in
-                appFile(url)?.withSource(.installed)
-            }
-    }
-
-    private func withSource(_ source: ApplicationSelectionSource) -> Self {
-        Self(
-            bundleIdentifier: bundleIdentifier,
-            displayName: displayName,
-            appURL: appURL,
-            sources: [source]
-        )
-    }
-}
-
-private nonisolated enum ApplicationSelectionSource: CaseIterable, Hashable, Equatable {
-    case chosenFile
-    case running
-    case installed
-
-    var sectionTitle: String {
+private extension ApplicationSelectionModel.Group.Origin {
+    var title: LocalizedStringKey? {
         switch self {
-        case .chosenFile:
-            return #tk("Chosen Applications")
-        case .running:
-            return #tk("Running Applications")
-        case .installed:
-            return #tk("Installed Applications")
-        }
-    }
-
-    var badgeTitle: String {
-        switch self {
-        case .chosenFile:
-            return #tk("Chosen")
-        case .running:
-            return #tk("Running")
-        case .installed:
-            return #tk("Installed")
-        }
-    }
-
-    var systemSymbol: SFSymbol {
-        switch self {
-        case .chosenFile:
-            return .folder
-        case .running:
-            return .playCircle
-        case .installed:
-            return .trayAndArrowDown
+        case .chosen: "Chosen Applications"
+        case .running: "Running Applications"
+        case .installed: "Installed Applications"
+        case .captures: nil
         }
     }
 }
 
-private nonisolated extension Array where Element == ApplicationSelectionCandidate {
-    func merging(_ others: [ApplicationSelectionCandidate]) -> [ApplicationSelectionCandidate] {
-        var candidatesByBundleIdentifier: [String: ApplicationSelectionCandidate] = [:]
+private struct ApplicationIcon: View {
+    let url: URL?
+    @State private var icon: NSImage?
 
-        for candidate in self + others {
-            if let existing = candidatesByBundleIdentifier[candidate.bundleIdentifier] {
-                candidatesByBundleIdentifier[candidate.bundleIdentifier] = existing.merging(candidate)
+    var body: some View {
+        AppIconView(icon: icon)
+            .frame(width: 32, height: 32)
+            .onChange(of: url, initial: true) { icon = InstalledAppIdentity.icon(appURL: url) }
+    }
+}
+
+private struct ApplicationSearchField: NSViewRepresentable {
+    @Binding var text: String
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(text: $text)
+    }
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = SearchField()
+        field.placeholderString = String(localized: "Search Applications")
+        field.setAccessibilityLabel(field.placeholderString)
+        field.delegate = context.coordinator
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context _: Context) {
+        if field.stringValue != text { field.stringValue = text }
+    }
+
+    private final class SearchField: NSSearchField {
+        override func draw(_ dirtyRect: NSRect) {
+            if #available(macOS 26.0, *) {
+                // Disabling the bezel also lets the field editor cover the search and clear buttons.
+                cell?.drawInterior(withFrame: bounds, in: self)
             } else {
-                candidatesByBundleIdentifier[candidate.bundleIdentifier] = candidate
+                super.draw(dirtyRect)
             }
         }
-
-        return Array(candidatesByBundleIdentifier.values)
     }
 
-    func sortedByDisplayName() -> [ApplicationSelectionCandidate] {
-        sorted { lhs, rhs in
-            let comparison = lhs.displayName.localizedStandardCompare(rhs.displayName)
-            if comparison == .orderedSame {
-                return lhs.bundleIdentifier < rhs.bundleIdentifier
-            }
-            return comparison == .orderedAscending
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        let text: Binding<String>
+
+        init(text: Binding<String>) {
+            self.text = text
         }
-    }
-}
 
-private nonisolated extension Set where Element == ApplicationSelectionSource {
-    func sortedByDisplayOrder() -> [ApplicationSelectionSource] {
-        ApplicationSelectionSource.allCases.filter(contains)
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSSearchField else { return }
+            text.wrappedValue = field.stringValue
+        }
     }
 }
 
 #Preview {
-    ApplicationSelectionSheet(
-        disabledBundleIdentifiers: ["com.apple.Safari", "com.apple.finder"],
-        defaultCaptureInterval: 5,
-        whitelistApplications: { _ in }
-    )
+    ApplicationSelectionSheet(source: .whitelist(excluding: ["com.apple.Safari", "com.apple.finder"], defaultInterval: 5, add: { _ in }))
 }

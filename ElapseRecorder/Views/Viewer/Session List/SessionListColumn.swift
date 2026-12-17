@@ -8,7 +8,6 @@ import TranslateKit
 struct SessionListColumn: View {
     @Bindable var store: StoreOf<ViewerFeature>
     var settingsContext: CaptureSettingsView.Context?
-    var defaultCaptureInterval: TimeInterval
     var actions: ViewerView.Actions
 
     @State private var collapsedSessionDaySections: [SessionDaySection.ID] = []
@@ -54,12 +53,9 @@ struct SessionListColumn: View {
                 VStack(spacing: 0) {
                     Divider()
 
-                    CaptureSettingsView(
-                        context: settingsContext,
-                        defaultCaptureInterval: defaultCaptureInterval,
-                        actions: actions
-                    )
-                    .padding()
+                    CaptureSettingsView(context: settingsContext, actions: actions)
+                        .id(settingsContext.app.id)
+                        .padding(12)
                 }
                 .background(.windowBackground)
             }
@@ -258,7 +254,6 @@ struct SessionListColumn: View {
             isRunning: true,
             isCapturing: true
         ),
-        defaultCaptureInterval: 5,
         actions: ViewerView.Actions()
     )
     .frame(width: 300, height: 640)

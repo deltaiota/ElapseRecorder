@@ -1,13 +1,13 @@
 import CoreGraphics
 @testable import ElapseRecorder
 import Foundation
+import GRDB
 import XCTest
 
 final class BackendV2IntegrationTests: XCTestCase {
     @MainActor
     func testCapturedFramesAutomaticallyBecomeVerifiedHEVCSegment() async throws {
-        let harness = try await Self.makeHarness()
-        defer { try? FileManager.default.removeItem(at: harness.root) }
+        let harness = try await makeHarness()
         var events = await harness.storage.events().makeAsyncIterator()
         for index in 0 ..< 3 {
             let capturedAt = Date(timeIntervalSince1970: 100 + Double(index))
@@ -65,6 +65,60 @@ final class BackendV2IntegrationTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: segmentURL.path))
     }
 
+    @MainActor
+    func testMoveRebasesOpenFramesQueuedSegmentsAndCommittedMovies() async throws {
+        let harness = try await makeHarness()
+        let storage = harness.storage
+        await storage.setCompactionSuspended(true)
+        var events = await storage.events().makeAsyncIterator()
+        let frame = CapturedFrameEnvelope(
+            handle: harness.handle, cycleSequence: 1, scheduledOffsetNanoseconds: 0,
+            requestStartedAt: .now, completedAt: .now,
+            window: CapturedWindowMetadata(windowID: harness.window.id, systemWindowID: 7, displayNumber: 1, title: nil),
+            image: ImmutableCapturedImage(Self.makeImage(index: 1)), encodingOptions: .defaultValue
+        )
+        _ = await storage.enqueue(frame)
+        guard case let .frameCommitted(stored) = await events.next() else { return XCTFail("Missing frame") }
+        var files = try Self.fileStorage(root: harness.root)
+        let location = harness.root.appending(path: "Moved", directoryHint: .isDirectory)
+        files.selectCaptureRoot = { _ in }
+        let environment = MaintenanceEnvironment(persistence: harness.persistence, fileStorage: files, storageCoordinator: storage)
+        let service = MaintenanceService()
+        func move(to target: URL) async throws {
+            let remaining = try await service.changeCaptureLocation(target, moveExisting: true, environment: environment) { _ in }
+            XCTAssertEqual(remaining, 0)
+        }
+        try await move(to: location)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stored.spoolURL.path))
+        // Creating a job validates that the in-memory accumulator and the persisted spool agree.
+        try await storage.flushSession(harness.handle)
+        let next = harness.root.appending(path: "Next", directoryHint: .isDirectory)
+        try await move(to: next)
+        let jobs = try await harness.persistence.recoverSegmentJobs(.now)
+        let job = try XCTUnwrap(jobs.first?.manifest)
+        XCTAssertTrue(job.partialURL.path.hasPrefix(next.path + "/"))
+        XCTAssertTrue(job.finalURL.path.hasPrefix(next.path + "/"))
+        XCTAssertTrue(try XCTUnwrap(job.frames.first).spoolURL.path.hasPrefix(next.path + "/"))
+        await storage.setCompactionSuspended(false)
+        let originalMovie = try await Self.nextSegmentURL(events: &events)
+        XCTAssertEqual(originalMovie, job.finalURL)
+        try await move(to: location)
+        let pending = try await harness.persistence.pendingSegmentCleanups()
+        let movedSpool = try XCTUnwrap(pending.first?.spoolURLs.first)
+        XCTAssertTrue(movedSpool.path.hasPrefix(location.path + "/"))
+        await storage.recover()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: movedSpool.path))
+        try await move(to: next)
+        let records = try await harness.persistence.framesByID([frame.id])
+        let record = try XCTUnwrap(records.first)
+        XCTAssertTrue(record.fileURL.path.hasPrefix(next.path + "/"))
+        XCTAssertTrue(try XCTUnwrap(record.videoURL).path.hasPrefix(next.path + "/"))
+        XCTAssertEqual(record.videoPTSValue, 0)
+        let image = try await FrameReader.shared.image(for: record.frameSource)
+        XCTAssertEqual(image.width, 320)
+        XCTAssertEqual(image.height, 200)
+    }
+
     private struct Harness {
         var root: URL
         var persistence: PersistenceClient
@@ -73,13 +127,18 @@ final class BackendV2IntegrationTests: XCTestCase {
         var window: MonitoredWindow
     }
 
-    private static func makeHarness() async throws -> Harness {
+    @MainActor
+    private func makeHarness() async throws -> Harness {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "backend-v2-smoke-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let database = try ElapseDatabase(url: root.appending(path: "library.sqlite"))
+        addTeardownBlock {
+            try database.pool.close()
+            try FileManager.default.removeItem(at: root)
+        }
         let persistence = PersistenceClient.live(database: database)
-        let files = try fileStorage(root: root)
+        let files = try Self.fileStorage(root: root)
         let configuration = StorageCoordinatorConfiguration(
             queueCapacity: 4,
             maximumSpoolBytes: 64 * 1024 * 1024,

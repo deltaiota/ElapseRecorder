@@ -2,6 +2,21 @@ import ComposableArchitecture
 import Foundation
 
 struct ViewerFeature: Reducer {
+    enum StorageOperation: Equatable {
+        case integritySweep
+        case bulkDelete
+        case retention
+        case changeLocation
+        case movingCaptures(Double?)
+    }
+
+    enum StorageFeedback: Equatable {
+        case integrity(StorageIntegrityResult)
+        case sessionsRemoved(Int)
+        case moved(remainingOriginals: Int)
+        case failure(String)
+    }
+
     @ObservableState
     struct State: Equatable {
         var apps: [AppCaptureSummary] = []
@@ -30,12 +45,8 @@ struct ViewerFeature: Reducer {
         /// Non-nil only while frames are actually being encoded; drives the progress sheet.
         /// It stays nil during the AppKit save-panel phase so the two sheets never collide.
         var exportStatus: TimelapseExportStatus?
-        /// True while a storage maintenance task (integrity sweep or bulk delete) is running.
-        var isRunningStorageMaintenance = false
-        /// The outcome of the most recent integrity sweep, shown in the storage management UI.
-        var storageIntegrityResult: StorageIntegrityResult?
-        /// True while the retention pruner is running, to guard against overlapping runs.
-        var isEnforcingRetention = false
+        var storageOperation: StorageOperation?
+        var storageFeedback: StorageFeedback?
         var isShowingFlatGallery = false
         var isLoading = false
         var errorMessage: String?
@@ -135,9 +146,14 @@ struct ViewerFeature: Reducer {
         case deleteSessionButtonTapped(CaptureSessionSummary)
         case deleteSelectedSessionButtonTapped
         case sessionDeleted(UUID)
+        case storageManagementPresented
+        case captureLocationRequested(URL?, moveExisting: Bool)
+        case captureMoveProgress(Double)
+        case captureLocationChanged(remainingOriginals: Int)
+        case storageOperationFailed(String)
         case runIntegritySweepButtonTapped
         case integritySweepFinished(StorageIntegrityResult)
-        case bulkDeleteRequested(before: Date, bundleIdentifier: String?)
+        case bulkDeleteRequested(before: Date, bundleIdentifiers: Set<String>)
         case bulkDeleteFinished(deletedSessionCount: Int)
         case enforceRetentionRequested
         case retentionEnforced(deletedSessionCount: Int)

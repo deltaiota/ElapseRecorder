@@ -12,15 +12,16 @@ struct AppView: View {
     @State private var refreshButtonAnimationTrigger: Int = 0
 
     var body: some View {
+        let configuration = viewerCaptureConfiguration
         ViewerView(
             store: store.scope(
                 state: \.viewer,
                 action: \.viewer
             ),
-            captureConfiguration: viewerCaptureConfiguration,
+            captureConfiguration: configuration,
             actions: viewerActions
         )
-        .navigationSubtitle(captureCountSubtitle)
+        .navigationSubtitle(String(localized: "Capturing \(configuration.activeCaptureBundleIdentifiers.count) Apps"))
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 screenRecordingStatus()
@@ -40,7 +41,6 @@ struct AppView: View {
         }
     }
 
-    @ViewBuilder
     private func screenRecordingStatus() -> some View {
         Button {
             store.send(.requestCapturePermissionButtonTapped)
@@ -74,7 +74,6 @@ struct AppView: View {
         .disabled(store.captureEngine.permissionStatus == .authorized)
     }
 
-    @ViewBuilder
     private func recordingPermissionHint() -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Label {
@@ -113,7 +112,6 @@ struct AppView: View {
         .frame(width: Self.recordingPermissionHintWidth, alignment: .leading)
     }
 
-    @ViewBuilder
     private func diagnosticsPopoverButton() -> some View {
         Button {
             isShowingDiagnosticsPopover.toggle()
@@ -125,115 +123,123 @@ struct AppView: View {
         }
     }
 
-    @ViewBuilder
     private func diagnosticsPopover() -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Label("Diagnostics", systemSymbol: .stethoscope)
-                    .font(.headline)
+        let sessions = activeCaptureSessions
+        let recent = store.captureEngine.recentDiagnostics
+        let permission = store.captureEngine.permissionStatus
+        let content = VStack(alignment: .leading, spacing: 12) {
+            Text("Diagnostics").font(.headline)
 
-                diagnosticsSection("Capture") {
-                    diagnosticsRow("Permission", permissionStatusText, systemSymbol: .checkmarkSeal)
-                    diagnosticsRow("Active sessions", activeCaptureSessions.count.formatted(), systemSymbol: .recordCircle)
-                    diagnosticsRow("Whitelist", store.whitelistConfigs.count.formatted(), systemSymbol: .listClipboard)
-                    diagnosticsRow("Running apps seen", store.captureEngine.runningApplications.count.formatted(), systemSymbol: .appBadgeClock)
+            VStack(alignment: .leading, spacing: 7) {
+                LabeledContent("Screen Recording") {
+                    Label(permissionStatusText, systemSymbol: permission == .authorized ? .checkmarkCircleFill : .exclamationmarkCircle)
+                        .foregroundStyle(permission == .authorized ? Color.green : .orange)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-
-                if !activeCaptureSessions.isEmpty {
-                    diagnosticsSection("Active Sessions") {
-                        ForEach(activeCaptureSessions, id: \.session.id) { active in
-                            diagnosticsRow(
-                                active.config.displayName,
-                                activeSessionSummary(active),
-                                systemSymbol: active.isCaptureInFlight ? .recordCircle : .clock
-                            )
-                        }
-                    }
+                diagnosticCount("Whitelist", store.whitelistConfigs.count)
+                diagnosticCount("Running Apps", store.captureEngine.runningApplications.count)
+                if store.captureEngine.schedulerDeadlineMissCount > 0 {
+                    diagnosticCount("Missed Captures", store.captureEngine.schedulerDeadlineMissCount)
                 }
-
-                diagnosticsSection("Workspace") {
-                    if let event = store.captureEngine.lastWorkspaceEvent {
-                        diagnosticsRow("Last event", workspaceEventSummary(event), systemSymbol: .clock)
-                    } else {
-                        diagnosticsRow("Last event", "None", systemSymbol: .clock)
-                    }
-                }
-
-                if hasAppErrors {
-                    diagnosticsSection("Errors") {
-                        if let whitelistError = store.whitelistError {
-                            diagnosticsRow("Whitelist", whitelistError, systemSymbol: .exclamationmarkTriangle)
-                        }
-
-                        if let captureRootError = store.captureRootError {
-                            diagnosticsRow("Capture folder", captureRootError, systemSymbol: .exclamationmarkTriangle)
-                        }
-
-                        if let lastError = store.captureEngine.lastError {
-                            diagnosticsRow("Capture engine", lastError, systemSymbol: .exclamationmarkTriangle)
-                        }
-                    }
-                }
-
-                diagnosticsSection("Recent Diagnostics") {
-                    recentDiagnostics()
+                if let event = store.captureEngine.lastWorkspaceEvent {
+                    Text(workspaceEventSummary(event))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
             }
-            .frame(width: Self.diagnosticsPopoverContentWidth, alignment: .leading)
-            .padding(Self.diagnosticsPopoverPadding)
-        }
-        .frame(width: Self.diagnosticsPopoverWidth)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxHeight: Self.diagnosticsPopoverMaximumHeight)
-    }
 
-    @ViewBuilder
-    private func diagnosticsSection<Content: View>(
-        _ title: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption)
-                .bold()
-                .foregroundStyle(.secondary)
-
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 3) {
-                content()
+            Divider()
+            diagnosticCount("Active Sessions", sessions.count)
+                .font(.headline)
+            ForEach(sessions, id: \.session.id) { active in
+                diagnosticSession(active)
             }
-            .font(.caption)
+
+            if !recent.isEmpty || store.whitelistError != nil || store.captureRootError != nil || store.captureEngine.storageDegradation != nil {
+                Divider()
+                Text("Recent Diagnostics").font(.headline)
+                VStack(alignment: .leading, spacing: 8) {
+                    if let issue = store.captureEngine.storageDegradation {
+                        diagnosticMessage(issue == .maintenanceInProgress
+                            ? Text("Capture paused for storage maintenance.")
+                            : Text("Capture paused because storage is unavailable."))
+                    }
+                    if let error = store.whitelistError {
+                        diagnosticMessage(Text("Whitelist: \(error)"))
+                    }
+                    if let error = store.captureRootError {
+                        diagnosticMessage(Text("Capture folder: \(error)"))
+                    }
+                    forEachDiagnostic(recent)
+                }
+                .font(.callout)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .textSelection(.enabled)
+
+        return ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+        .frame(width: 356)
+        .frame(maxHeight: 480)
     }
 
-    @ViewBuilder
-    private func diagnosticsRow(
-        _ title: String,
-        _ value: String,
-        systemSymbol: SFSymbol
-    ) -> some View {
-        GridRow {
-            Image(systemSymbol: systemSymbol)
-                .foregroundStyle(.secondary)
-            Text(title)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .lineLimit(2)
-                .textSelection(.enabled)
+    private func diagnosticCount(_ title: LocalizedStringKey, _ count: Int) -> some View {
+        LabeledContent(title) {
+            Text(count, format: .number)
+                .monospacedDigit()
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
-    @ViewBuilder
-    private func recentDiagnostics() -> some View {
-        if store.captureEngine.recentDiagnostics.isEmpty {
-            Text("No recent diagnostics")
-                .foregroundStyle(.secondary)
-        } else {
-            ForEach(Array(store.captureEngine.recentDiagnostics.reversed().enumerated()), id: \.offset) { _, diagnostic in
-                diagnosticText(diagnostic)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+    private func diagnosticSession(_ active: CaptureEngineFeature.State.ActiveSession) -> some View {
+        let sessionID = String(active.session.id.uuidString.prefix(8))
+        let app = active.application
+        return HStack(spacing: 9) {
+            AppIconView(icon: InstalledAppIdentity(bundleIdentifier: app.bundleIdentifier, recordedName: app.displayName).icon)
+                .frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(active.config.displayName).fontWeight(.medium)
+                Text("PID \(String(app.processIdentifier)) · Session \(sessionID)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 2) {
+                if active.captureUnavailableReason != nil {
+                    Text("Window unavailable").foregroundStyle(.orange)
+                } else if active.isCaptureInFlight {
+                    Text("Capturing").foregroundStyle(.red)
+                } else {
+                    Text("Waiting")
+                }
+                Text("Every \(Int(active.config.captureInterval))s")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .font(.callout)
+            .fixedSize()
+        }
+    }
+
+    private func forEachDiagnostic(_ recent: [CaptureDiagnostic]) -> some View {
+        ForEach(recent.indices.reversed(), id: \.self) { index in
+            let diagnostic = recent[index]
+            if case .closedStaleSessions = diagnostic {
+                diagnosticMessage(diagnosticText(diagnostic), informational: true)
+            } else {
+                diagnosticMessage(diagnosticText(diagnostic))
+            }
+        }
+    }
+
+    private func diagnosticMessage(_ message: Text, informational: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemSymbol: informational ? .infoCircle : .exclamationmarkTriangle)
+                .foregroundStyle(informational ? Color.secondary : .orange)
+            message.fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -246,7 +252,6 @@ struct AppView: View {
         }
     }
 
-    @ViewBuilder
     private func refreshButton() -> some View {
         Button("Refresh", systemSymbol: .arrowCounterclockwise) {
             store.send(.refreshViewerButtonTapped)
@@ -256,7 +261,6 @@ struct AppView: View {
         .symbolEffect(.rotate, options: .speed(8), value: refreshButtonAnimationTrigger)
     }
 
-    @ViewBuilder
     private func revealCapturesButton() -> some View {
         Button {
             store.send(.revealCaptureRootButtonTapped)
@@ -319,35 +323,19 @@ struct AppView: View {
 
     private var diagnosticsButtonTitle: String {
         store.captureEngine.recentDiagnostics.isEmpty
-            ? #tk("Diagnostics")
-            : #tk("Diagnostics \(store.captureEngine.recentDiagnostics.count)")
-    }
-
-    private var captureCountSubtitle: String {
-        #tk("Capturing \(activeCaptureSessions.count) Apps")
+            ? String(localized: "Diagnostics")
+            : String(localized: "Diagnostics \(store.captureEngine.recentDiagnostics.count)")
     }
 
     private var permissionStatusText: String {
         switch store.captureEngine.permissionStatus {
         case .authorized:
-            #tk("Authorized")
+            String(localized: "Authorized")
         case .notDetermined:
-            #tk("Not determined")
+            String(localized: "Not determined")
         case .denied:
-            #tk("Denied")
+            String(localized: "Denied")
         }
-    }
-
-    private var hasAppErrors: Bool {
-        store.whitelistError != nil
-            || store.captureRootError != nil
-            || store.captureEngine.lastError != nil
-    }
-
-    private func activeSessionSummary(_ active: CaptureEngineFeature.State.ActiveSession) -> String {
-        let sessionID = active.session.id.uuidString.prefix(8)
-        let flightState = active.isCaptureInFlight ? #tk("capturing") : #tk("waiting")
-        return #tk("PID \(active.application.processIdentifier), session \(sessionID), every \(Int(active.config.captureInterval))s, \(flightState)")
     }
 
     private func workspaceEventSummary(_ event: WorkspaceEvent) -> String {
@@ -370,10 +358,6 @@ struct AppView: View {
         isShowingRecordingPermissionHint = permissionStatus == .denied
     }
 
-    private static let diagnosticsPopoverWidth: CGFloat = 340
-    private static let diagnosticsPopoverMaximumHeight: CGFloat = 520
-    private static let diagnosticsPopoverPadding: CGFloat = 10
-    private static let diagnosticsPopoverContentWidth = diagnosticsPopoverWidth - diagnosticsPopoverPadding * 2
     private static let recordingPermissionHintWidth: CGFloat = 300
 }
 

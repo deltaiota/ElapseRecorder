@@ -52,7 +52,7 @@ struct MenuBarView: View {
         Section("Version \(shortVersion) (\(buildVersion))") {
             AboutMenuButton()
 
-            Button(#tk("Quit Elapse Recorder")) {
+            Button("Quit Elapse Recorder") {
                 NSApp.terminate(nil)
             }
             .keyboardShortcut("q")
@@ -118,7 +118,6 @@ struct MenuBarView: View {
         }
     }
 
-    @ViewBuilder
     private func screenshotQualityMenu() -> some View {
         Menu {
             ForEach(Self.screenshotQualityPresets) { preset in
@@ -129,7 +128,6 @@ struct MenuBarView: View {
         }
     }
 
-    @ViewBuilder
     private func screenshotQualityButton(_ preset: ScreenshotQualityPreset) -> some View {
         Button {
             applyScreenshotQualityPreset(preset)
@@ -171,11 +169,11 @@ struct MenuBarView: View {
 
     private var captureCountTitle: String {
         let count = store.captureEngine.activeSessions.values.count { $0.pauseReason == nil }
-        return #tk("Capturing \(count) Apps")
+        return String(localized: "Capturing \(count) Apps")
     }
 
     private var totalScreenshotCountTitle: String {
-        #tk("Total \(store.viewer.apps.reduce(0) { $0 + $1.screenshotCount }) Screenshots")
+        String(localized: "Total \(store.viewer.apps.reduce(0) { $0 + $1.screenshotCount }) Screenshots")
     }
 
     private var selectedScreenshotQualityPreset: ScreenshotQualityPreset {

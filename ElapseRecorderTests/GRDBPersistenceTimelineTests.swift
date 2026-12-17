@@ -209,9 +209,13 @@ final class GRDBPersistenceTimelineTests: GRDBPersistenceTestCase {
         let oldPaths = try await client.screenshotPathsForSession(oldSession.id)
         XCTAssertEqual(oldPaths, ["/tmp/old.heic"])
 
-        // sessionsStartedBefore.
-        let older = try await client.sessionsStartedBefore(Date(timeIntervalSince1970: 1000), nil)
-        XCTAssertEqual(older.map(\.id), [oldSession.id])
+        let cutoff = Date(timeIntervalSince1970: 1000)
+        let scope: Set<String> = [oldSession.bundleIdentifier]
+        let active = try await client.closedSessionIDsBefore(cutoff, scope)
+        XCTAssertTrue(active.isEmpty)
+        try await client.closeSession(oldSession.id, Date(timeIntervalSince1970: 120))
+        let older = try await client.closedSessionIDsBefore(cutoff, scope)
+        XCTAssertEqual(older, [oldSession.id])
 
         // deleteScreenshots.
         try await client.deleteScreenshots([oldShot.id])

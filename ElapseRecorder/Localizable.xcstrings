@@ -37,6 +37,56 @@
         }
       }
     },
+    "%lld applications selected" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld application selected"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld applications selected"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "已选择%lld个应用"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld apps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld个应用"
+          }
+        }
+      }
+    },
     "%lld crossfade frames" : {
       "localizations" : {
         "en" : {
@@ -71,22 +121,6 @@
         }
       }
     },
-    "%lld days" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld days"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld天"
-          }
-        }
-      }
-    },
     "%lld fps" : {
       "localizations" : {
         "en" : {
@@ -99,6 +133,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld fps"
+          }
+        }
+      }
+    },
+    "%lld seconds" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld second"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld seconds"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld秒"
+                }
+              }
+            }
           }
         }
       }
@@ -237,6 +305,22 @@
     "About Elapse Recorder" : {
 
     },
+    "Active Sessions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active Sessions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "活跃会话"
+          }
+        }
+      }
+    },
     "Add %@ to Whitelist" : {
       "localizations" : {
         "en" : {
@@ -249,6 +333,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将%@加入白名单"
+          }
+        }
+      }
+    },
+    "Add to Whitelist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to Whitelist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入白名单"
           }
         }
       }
@@ -285,6 +385,22 @@
         }
       }
     },
+    "After each session ends, remove the oldest completed sessions first to meet these limits." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After each session ends, remove the oldest completed sessions first to meet these limits."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每次会话结束后自动清理，优先删除最早的已结束会话。"
+          }
+        }
+      }
+    },
     "All Apps" : {
       "localizations" : {
         "en" : {
@@ -317,250 +433,6 @@
         }
       }
     },
-    "ApplicationSelectionSheet.chooseApplicationFilesManuallyIfTheApplicationYouWantIs…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose application files manually if the application you want is not listed."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "如果未列出您想要的应用，请手动选择应用文件。"
-          }
-        }
-      }
-    },
-    "ApplicationSelectionSheet.ImportApplications.noUsableAppBundlesWereFound" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No usable app bundles were found."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未找到可用的应用程序包。"
-          }
-        }
-      }
-    },
-    "ApplicationSelectionSheet.noApplicationsAvailable" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No applications available"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有可用的应用"
-          }
-        }
-      }
-    },
-    "ApplicationSelectionSheet.noMatchingApplications" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No matching applications"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有匹配的应用"
-          }
-        }
-      }
-    },
-    "ApplicationSelectionSheet.selectableSelectedBundleIdentifiersCountApplicationsSelected" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld application selected"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld applications selected"
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "已选择%lld个应用"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "ApplicationSelectionSheet.tryADifferentApplicationNameOrBundleIdentifier" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Try a different application name or bundle identifier."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请尝试其他应用名称或包标识符。"
-          }
-        }
-      }
-    },
-    "ApplicationSelectionSheet.whitelistSelectableSelectedBundleIdentifiersCountApps" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Whitelist %lld App"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Whitelist %lld Apps"
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "将%lld个应用加入白名单"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "ApplicationSelectionSource.chosen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chosen"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已选择"
-          }
-        }
-      }
-    },
-    "ApplicationSelectionSource.chosenApplications" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chosen Applications"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已选择的应用"
-          }
-        }
-      }
-    },
-    "ApplicationSelectionSource.installed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Installed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已安装"
-          }
-        }
-      }
-    },
-    "ApplicationSelectionSource.installedApplications" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Installed Applications"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已安装的应用"
-          }
-        }
-      }
-    },
-    "ApplicationSelectionSource.running" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Running"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "运行中"
-          }
-        }
-      }
-    },
-    "ApplicationSelectionSource.runningApplications" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Running Applications"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "运行中的应用"
-          }
-        }
-      }
-    },
     "Apply Now" : {
       "localizations" : {
         "en" : {
@@ -577,6 +449,22 @@
         }
       }
     },
+    "Apply retention limits now?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply retention limits now?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即应用保留策略？"
+          }
+        }
+      }
+    },
     "Apps" : {
       "localizations" : {
         "en" : {
@@ -589,214 +477,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "应用"
-          }
-        }
-      }
-    },
-    "AppSidebarColumn.AppRowCaptureAction.pauseCapture" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pause Capture"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂停捕获"
-          }
-        }
-      }
-    },
-    "AppSidebarColumn.AppRowCaptureAction.resumeCapture" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resume Capture"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "继续捕获"
-          }
-        }
-      }
-    },
-    "AppSidebarColumn.AppRowCaptureAction.startCapture" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start Capture"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开始捕获"
-          }
-        }
-      }
-    },
-    "AppSidebarColumn.AppRowCaptureAction.stopCapture" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stop Capture"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "停止捕获"
-          }
-        }
-      }
-    },
-    "AppView.ActiveSessionSummary.capturing" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "capturing"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "捕获中"
-          }
-        }
-      }
-    },
-    "AppView.ActiveSessionSummary.pidActiveApplicationProcessIdentifierSessionSessionIDEveryInt…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PID %1$d, session %2$@, every %3$llds, %4$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PID %1$d，会话%2$@，每%3$lld秒，%4$@"
-          }
-        }
-      }
-    },
-    "AppView.ActiveSessionSummary.waiting" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "waiting"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "等待中"
-          }
-        }
-      }
-    },
-    "AppView.authorized" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Authorized"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已授权"
-          }
-        }
-      }
-    },
-    "AppView.capturingActiveCaptureSessionsCountApps" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Capturing %lld Apps"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在捕获%lld个应用"
-          }
-        }
-      }
-    },
-    "AppView.denied" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Denied"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已拒绝"
-          }
-        }
-      }
-    },
-    "AppView.diagnostics" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diagnostics"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "诊断"
-          }
-        }
-      }
-    },
-    "AppView.diagnosticsStoreCaptureEngineRecentDiagnosticsCount" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diagnostics %lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "诊断%lld"
-          }
-        }
-      }
-    },
-    "AppView.notDetermined" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not determined"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未确定"
           }
         }
       }
@@ -879,6 +559,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "约缩小20倍，略有细节损失"
+          }
+        }
+      }
+    },
+    "Authorized" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Authorized"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已授权"
           }
         }
       }
@@ -1011,6 +707,22 @@
         }
       }
     },
+    "Capture folder: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture folder: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捕获文件夹：%@"
+          }
+        }
+      }
+    },
     "Capture Interval" : {
       "localizations" : {
         "en" : {
@@ -1071,6 +783,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "捕获模式"
+          }
+        }
+      }
+    },
+    "Capture paused because storage is unavailable." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture paused because storage is unavailable."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存储不可用，捕获已暂停。"
+          }
+        }
+      }
+    },
+    "Capture paused for storage maintenance." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture paused for storage maintenance."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在维护存储，捕获已暂停。"
           }
         }
       }
@@ -1136,6 +880,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "捕获的会话将显示在此处。"
+          }
+        }
+      }
+    },
+    "Captures moved." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Captures moved."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捕获内容已移至新位置。"
+          }
+        }
+      }
+    },
+    "Captures moved. Original files that could not be removed: %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Captures moved. Original files that could not be removed: %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捕获内容已移至新位置，仍有%lld个原文件未能删除。"
+          }
+        }
+      }
+    },
+    "Capturing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capturing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捕获中"
+          }
+        }
+      }
+    },
+    "Capturing %lld Apps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capturing %lld Apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在捕获%lld个应用"
           }
         }
       }
@@ -1220,6 +1028,22 @@
         }
       }
     },
+    "Choose application files manually if the application you want is not listed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose application files manually if the application you want is not listed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果未列出您想要的应用，请手动选择应用文件。"
+          }
+        }
+      }
+    },
     "Choose…" : {
       "localizations" : {
         "en" : {
@@ -1232,6 +1056,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择…"
+          }
+        }
+      }
+    },
+    "Chosen Applications" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chosen Applications"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选择的应用"
           }
         }
       }
@@ -1403,6 +1243,22 @@
         }
       }
     },
+    "Completed sessions that exceed these limits will be permanently deleted." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed sessions that exceed these limits will be permanently deleted."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超出限制的已结束会话将被永久删除。"
+          }
+        }
+      }
+    },
     "Container" : {
       "localizations" : {
         "en" : {
@@ -1415,6 +1271,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "封装格式"
+          }
+        }
+      }
+    },
+    "Copy Path" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Path"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝路径"
+          }
+        }
+      }
+    },
+    "Could not open %@ in Finder." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not open %@ in Finder."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法在访达中打开“%@”。"
           }
         }
       }
@@ -1467,6 +1355,38 @@
         }
       }
     },
+    "day" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "day"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "天"
+          }
+        }
+      }
+    },
+    "days" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "days"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "天"
+          }
+        }
+      }
+    },
     "Default (Application Support)" : {
       "localizations" : {
         "en" : {
@@ -1515,22 +1435,6 @@
         }
       }
     },
-    "Delete captures before" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete captures before"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除此日期之前的捕获"
-          }
-        }
-      }
-    },
     "Delete Captures Before %@" : {
       "localizations" : {
         "en" : {
@@ -1543,22 +1447,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删除%@之前的捕获"
-          }
-        }
-      }
-    },
-    "Delete captures older than" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete captures older than"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除早于以下时长的捕获"
           }
         }
       }
@@ -1595,18 +1483,66 @@
         }
       }
     },
-    "Delete these captures?" : {
+    "Delete…" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delete these captures?"
+            "value" : "Delete…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "删除这些捕获？"
+            "value" : "删除…"
+          }
+        }
+      }
+    },
+    "Denied" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denied"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拒绝"
+          }
+        }
+      }
+    },
+    "Deselect All" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deselect All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消全选"
+          }
+        }
+      }
+    },
+    "Deselect All Matches" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deselect All Matches"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消全选匹配项"
           }
         }
       }
@@ -1671,6 +1607,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "诊断"
+          }
+        }
+      }
+    },
+    "Diagnostics %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diagnostics %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "诊断%lld"
           }
         }
       }
@@ -1755,18 +1707,18 @@
         }
       }
     },
-    "Every" : {
+    "Every %llds" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Every"
+            "value" : "Every %llds"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每"
+            "value" : "每%lld秒"
           }
         }
       }
@@ -2111,6 +2063,22 @@
         }
       }
     },
+    "Installed Applications" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installed Applications"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装的应用"
+          }
+        }
+      }
+    },
     "Integrity Sweep" : {
       "localizations" : {
         "en" : {
@@ -2304,22 +2272,6 @@
         }
       }
     },
-    "Location" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Location"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "位置"
-          }
-        }
-      }
-    },
     "Lossless PNG" : {
       "localizations" : {
         "en" : {
@@ -2332,22 +2284,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无损PNG"
-          }
-        }
-      }
-    },
-    "Maintenance" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Maintenance"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "维护"
           }
         }
       }
@@ -2416,6 +2352,22 @@
         }
       }
     },
+    "Maximum age" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maximum age"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最长保留时间"
+          }
+        }
+      }
+    },
     "MB" : {
       "localizations" : {
         "en" : {
@@ -2428,22 +2380,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MB"
-          }
-        }
-      }
-    },
-    "MenuBarView.capturingCountApps" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Capturing %lld Apps"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在捕获%lld个应用"
           }
         }
       }
@@ -2528,34 +2464,18 @@
         }
       }
     },
-    "MenuBarView.quitElapseRecorder" : {
+    "Missed Captures" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quit Elapse Recorder"
+            "value" : "Missed Captures"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "退出Elapse Recorder"
-          }
-        }
-      }
-    },
-    "MenuBarView.totalStoreViewerAppsReduce001ScreenshotCountScreenshots" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Total %lld Screenshots"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "共%lld张截图"
+            "value" : "错过的捕获"
           }
         }
       }
@@ -2576,18 +2496,114 @@
         }
       }
     },
-    "New captures are saved here. Existing captures stay where they were saved." : {
+    "Move Existing Captures" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "New captures are saved here. Existing captures stay where they were saved."
+            "value" : "Move Existing Captures"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新的捕获将保存在此处。现有捕获仍保留在原保存位置。"
+            "value" : "移动已有捕获"
+          }
+        }
+      }
+    },
+    "Move existing captures?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move existing captures?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要移动已有捕获吗？"
+          }
+        }
+      }
+    },
+    "Moving Captures…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moving Captures…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在移动捕获内容…"
+          }
+        }
+      }
+    },
+    "New Captures Only" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Captures Only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅用于新捕获"
+          }
+        }
+      }
+    },
+    "New captures will be saved in %@. Recording pauses while existing captures are moved." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New captures will be saved in %@. Recording pauses while existing captures are moved."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新捕获将保存在%@。移动已有捕获期间会暂停录制。"
+          }
+        }
+      }
+    },
+    "No applications available" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No applications available"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可用的应用"
+          }
+        }
+      }
+    },
+    "No apps selected" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No apps selected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未选择应用"
           }
         }
       }
@@ -2608,18 +2624,18 @@
         }
       }
     },
-    "No recent diagnostics" : {
+    "No matching applications" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No recent diagnostics"
+            "value" : "No matching applications"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "暂无最近诊断"
+            "value" : "没有匹配的应用"
           }
         }
       }
@@ -2640,6 +2656,22 @@
         }
       }
     },
+    "No usable app bundles were found." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No usable app bundles were found."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到可用的应用程序包。"
+          }
+        }
+      }
+    },
     "No Windows Captured" : {
       "localizations" : {
         "en" : {
@@ -2652,6 +2684,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未捕获窗口"
+          }
+        }
+      }
+    },
+    "Not determined" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not determined"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未确定"
           }
         }
       }
@@ -2689,22 +2737,6 @@
         }
       }
     },
-    "Oldest ended sessions are removed first to satisfy these limits. Recording sessions are never deleted. Runs automatically after each session ends." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oldest ended sessions are removed first to satisfy these limits. Recording sessions are never deleted. Runs automatically after each session ends."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "为满足这些限制，将优先删除最早结束的会话。正在录制的会话永远不会被删除。每次会话结束后自动运行。"
-          }
-        }
-      }
-    },
     "Only finished sessions are compacted; the session currently being recorded is left untouched." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2738,6 +2770,54 @@
         }
       }
     },
+    "Pause Capture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause Capture"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停捕获"
+          }
+        }
+      }
+    },
+    "Permanently delete completed sessions and their captures for %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permanently delete completed sessions and their captures for %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要永久删除%@在该日期前开始的已结束会话及其捕获内容吗？"
+          }
+        }
+      }
+    },
+    "PID %@ · Session %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PID %@ · Session %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PID %1$@ · 会话%2$@"
+          }
+        }
+      }
+    },
     "Preparing…" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2767,6 +2847,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "快速查看"
+          }
+        }
+      }
+    },
+    "Quit Elapse Recorder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit Elapse Recorder"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出Elapse Recorder"
+          }
+        }
+      }
+    },
+    "Recent Diagnostics" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent Diagnostics"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近诊断"
           }
         }
       }
@@ -2932,6 +3044,22 @@
         }
       }
     },
+    "Resume Capture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume Capture"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续捕获"
+          }
+        }
+      }
+    },
     "Retention" : {
       "localizations" : {
         "en" : {
@@ -2996,6 +3124,38 @@
         }
       }
     },
+    "Running Applications" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running Applications"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行中的应用"
+          }
+        }
+      }
+    },
+    "Running Apps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running Apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在运行的应用"
+          }
+        }
+      }
+    },
     "s" : {
       "comment" : "Time unit suffix for seconds",
       "localizations" : {
@@ -3029,18 +3189,18 @@
         }
       }
     },
-    "Scope" : {
+    "Screen Recording" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scope"
+            "value" : "Screen Recording"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "范围"
+            "value" : "屏幕录制"
           }
         }
       }
@@ -3105,6 +3265,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "屏幕录制就绪"
+          }
+        }
+      }
+    },
+    "screenshot" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "screenshot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "张截图"
           }
         }
       }
@@ -3237,6 +3413,70 @@
         }
       }
     },
+    "Select All" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全选"
+          }
+        }
+      }
+    },
+    "Select All Matches" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select All Matches"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全选匹配项"
+          }
+        }
+      }
+    },
+    "Select Apps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select Apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择应用"
+          }
+        }
+      }
+    },
+    "Select Apps…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select Apps…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择应用…"
+          }
+        }
+      }
+    },
     "Selected App" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3270,18 +3510,34 @@
         }
       }
     },
-    "Sessions started before this date will be permanently deleted, along with their screenshots." : {
+    "Sessions deleted: %lld" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sessions started before this date will be permanently deleted, along with their screenshots."
+            "value" : "Sessions deleted: %lld"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在此日期之前开始的会话及其截图将被永久删除。"
+            "value" : "已删除的会话：%lld"
+          }
+        }
+      }
+    },
+    "Sessions started before" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessions started before"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话开始日期早于"
           }
         }
       }
@@ -3479,22 +3735,6 @@
         }
       }
     },
-    "Storage" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Storage"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "存储"
-          }
-        }
-      }
-    },
     "Target length" : {
       "localizations" : {
         "en" : {
@@ -3655,6 +3895,22 @@
         }
       }
     },
+    "Total %lld Screenshots" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total %lld Screenshots"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共%lld张截图"
+          }
+        }
+      }
+    },
     "Total Size" : {
       "localizations" : {
         "en" : {
@@ -3683,6 +3939,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "裁剪范围"
+          }
+        }
+      }
+    },
+    "Try a different application name or bundle identifier." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try a different application name or bundle identifier."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请尝试其他应用名称或包标识符。"
           }
         }
       }
@@ -3770,6 +4042,22 @@
         }
       }
     },
+    "Waiting" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待中"
+          }
+        }
+      }
+    },
     "Whitelist" : {
       "localizations" : {
         "en" : {
@@ -3818,6 +4106,22 @@
         }
       }
     },
+    "Whitelist: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whitelist: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "白名单：%@"
+          }
+        }
+      }
+    },
     "Window" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3847,6 +4151,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法捕获窗口%lld。"
+          }
+        }
+      }
+    },
+    "Window unavailable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Window unavailable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窗口不可用"
           }
         }
       }

@@ -88,7 +88,7 @@ extension ExportPanelClient: DependencyKey {
 
     @MainActor
     private static func present(suggestedName: String, frameHashes: [UInt64], isSelection: Bool) async -> ExportSelection? {
-        guard !Task.isCancelled else { return nil }
+        guard !Task.isCancelled, let window = LibraryWindowAnchor.window, window.isVisible else { return nil }
         let panel = NSSavePanel()
         let model = ExportAccessoryModel(frameHashes: frameHashes, isSelection: isSelection, preset: Defaults[.lastExportPreset])
 
@@ -105,23 +105,10 @@ extension ExportPanelClient: DependencyKey {
         accessory.setFrameSize(accessory.fittingSize)
         panel.accessoryView = accessory
 
-        // Present as a window-attached sheet (slides from the title bar, dims the window),
-        // matching SwiftUI's file exporter. Fall back to a modal panel only if there's no
-        // window to host the sheet.
-        let response: NSApplication.ModalResponse
-        if let window = hostWindow() {
-            response = await panel.beginSheetModal(for: window)
-        } else {
-            response = panel.runModal()
-        }
-
+        window.makeKeyAndOrderFront(nil)
+        let response = await panel.beginSheetModal(for: window)
         guard response == .OK, let url = panel.url else { return nil }
         return model.selection(destinationURL: url)
-    }
-
-    @MainActor
-    private static func hostWindow() -> NSWindow? {
-        NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible }
     }
 
     static let testValue = Self(

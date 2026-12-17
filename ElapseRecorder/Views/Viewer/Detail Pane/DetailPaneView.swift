@@ -217,6 +217,9 @@ struct DetailPaneView: View {
             selectedCount: selection?.isExplicit == true ? store.selectedScreenshotIDs.count : 0,
             onExport: {
                 guard let selection = store.exportSelection else { return }
+                // A click through Finder can trigger this button without activating the app.
+                // Request focus here, not after a potentially long export preparation.
+                NSApp.activate(ignoringOtherApps: true)
                 store.send(.exportSelectionRequested(selection))
             }
         )

@@ -45,6 +45,7 @@ struct ElapseRecorderApp: App {
     var body: some Scene {
         Window("Elapse Recorder", id: Self.libraryWindowID) {
             ContentView(store: store)
+                .background(LibraryWindowAnchor().allowsHitTesting(false))
         }
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
@@ -83,6 +84,19 @@ struct ElapseRecorderApp: App {
     }
 
     static let aboutWindowID = "about"
+}
+
+/// The library is a singleton. After Finder reveals an export, the only other visible
+/// app window may be the status item, so the next sheet must not rely on key-window order.
+struct LibraryWindowAnchor: NSViewRepresentable {
+    private weak static var view: NSView?
+    static var window: NSWindow? { view?.window }
+
+    func makeNSView(context _: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context _: Context) {
+        Self.view = view
+    }
 }
 
 /// Native SwiftUI action shared by the standard App menu and the menu-bar menu.

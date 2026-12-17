@@ -8,11 +8,13 @@ struct ScreenshotGrid: View {
     @Binding var selectedIDs: Set<UUID>
     var itemSize: Double = 180
     var jumpToLatestTrigger: Int = 0
+    var loadsEarlierFrames = false
     var isQuickLookOpen: Bool = false
     var openQuickLook: (ScreenshotRecord) -> Void = { _ in }
     var revealScreenshot: (ScreenshotRecord) -> Void = { _ in }
     var loadMore: () -> Void = {}
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var anchorID: UUID?
     @State private var columnCount = 1
     @FocusState private var isFocused: Bool
@@ -26,7 +28,7 @@ struct ScreenshotGrid: View {
                         cell(for: entry)
                             .id(entry.id)
                             .onAppear {
-                                if entry.id == displayedEntries.last?.id {
+                                if entry.id == (loadsEarlierFrames ? displayedEntries.first?.id : displayedEntries.last?.id) {
                                     loadMore()
                                 }
                             }
@@ -53,8 +55,14 @@ struct ScreenshotGrid: View {
             .onKeyPress(.downArrow) { moveSelection(by: columnCount, proxy: proxy) }
             .onChange(of: jumpToLatestTrigger) {
                 guard let lastID = displayedEntries.last?.id else { return }
-                withAnimation {
+                withAnimation(reduceMotion ? nil : .default) {
                     proxy.scrollTo(lastID, anchor: .bottom)
+                }
+            }
+            .onChange(of: displayedEntries.first?.id) { oldID, _ in
+                // When paging back from the newest frame, anchor the row the user was reading.
+                if let oldID, displayedEntries.contains(where: { $0.id == oldID }) {
+                    proxy.scrollTo(oldID, anchor: .top)
                 }
             }
             .onChange(of: isQuickLookOpen) { _, isOpen in
@@ -80,7 +88,7 @@ struct ScreenshotGrid: View {
 
     /// A placeholder only conveys a *gap between* captures, so drop any unavailable
     /// entries at the very start or end of the timeline where there's nothing to gap.
-    private var displayedEntries: [CaptureTimelineEntry] {
+    private var displayedEntries: ArraySlice<CaptureTimelineEntry> {
         var result = entries[...]
         while let first = result.first, case .unavailable = first {
             result = result.dropFirst()
@@ -88,7 +96,7 @@ struct ScreenshotGrid: View {
         while let last = result.last, case .unavailable = last {
             result = result.dropLast()
         }
-        return Array(result)
+        return result
     }
 
     @ViewBuilder
@@ -137,8 +145,6 @@ struct ScreenshotGrid: View {
     private func handleClick(_ record: ScreenshotRecord) {
         isFocused = true
         let flags = NSEvent.modifierFlags
-        let ordered = orderedScreenshots.map(\.id)
-
         if flags.contains(.command) {
             if selectedIDs.contains(record.id) {
                 selectedIDs.remove(record.id)
@@ -146,13 +152,15 @@ struct ScreenshotGrid: View {
                 selectedIDs.insert(record.id)
                 anchorID = record.id
             }
-        } else if flags.contains(.shift),
-                  let anchor = anchorID,
-                  let start = ordered.firstIndex(of: anchor),
-                  let end = ordered.firstIndex(of: record.id)
+        } else if flags.contains(.shift), let anchor = anchorID,
+                  let start = entries.firstIndex(where: { $0.id == anchor }),
+                  let end = entries.firstIndex(where: { $0.id == record.id })
         {
-            let bounds = start <= end ? start ... end : end ... start
-            selectedIDs = Set(ordered[bounds])
+            let bounds = min(start, end) ... max(start, end)
+            selectedIDs = Set(entries[bounds].compactMap { entry in
+                if case let .screenshot(frame) = entry { return frame.id }
+                return nil
+            })
         } else {
             selectedIDs = [record.id]
             anchorID = record.id
@@ -208,7 +216,6 @@ private struct ScreenshotCell: View {
             .help(Text(record.capturedAt, format: .dateTime.hour().minute().second()))
     }
 
-    @ViewBuilder
     private func timestamp() -> some View {
         Text(record.capturedAt, format: .dateTime.hour().minute().second())
             .font(.caption2)

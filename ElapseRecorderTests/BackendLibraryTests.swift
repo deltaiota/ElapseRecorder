@@ -8,6 +8,10 @@ import UniformTypeIdentifiers
 import XCTest
 
 final class BackendLibraryTests: XCTestCase {
+    private enum StreamTestError: Error, Equatable {
+        case pageFailed
+    }
+
     func testFramePageLoaderWalksExclusiveKeysetPagesWithoutMaterializingScope() async throws {
         let sessionID = UUID()
         let windowID = UUID()
@@ -25,7 +29,7 @@ final class BackendLibraryTests: XCTestCase {
         var persistence = PersistenceClient.unimplemented
         persistence.framePage = { _, after, limit in
             calls.withValue { $0 += 1 }
-            let start = after.flatMap { cursor in frames.firstIndex { $0.id == cursor.id } }.map { $0 + 1 } ?? 0
+            let start = after.cursor.flatMap { cursor in frames.firstIndex { $0.id == cursor.id } }.map { $0 + 1 } ?? 0
             let pageFrames = Array(frames.dropFirst(start).prefix(limit))
             let next = start + pageFrames.count < frames.count ? pageFrames.last.map { FrameCursor(frame: $0) } : nil
             return FramePage(frames: pageFrames, nextCursor: next, totalCount: frames.count)
@@ -48,6 +52,120 @@ final class BackendLibraryTests: XCTestCase {
         XCTAssertEqual(calls.value, 3)
     }
 
+    func testExportFrameStreamLoadsOnlyOnDemandAndStopsBeforeTheNextPage() async throws {
+        let sessionID = UUID()
+        let windowID = UUID()
+        let frames = (0 ..< 4).map { index in
+            record(sessionID: sessionID, windowID: windowID, time: TimeInterval(index))
+        }
+        let calls = LockIsolated(0)
+        var persistence = PersistenceClient.unimplemented
+        persistence.framePage = { _, after, limit in
+            calls.withValue { $0 += 1 }
+            let start = after.cursor.flatMap { cursor in
+                frames.firstIndex { $0.id == cursor.id }
+            }.map { $0 + 1 } ?? 0
+            let pageFrames = Array(frames.dropFirst(start).prefix(limit))
+            let next = start + pageFrames.count < frames.count
+                ? pageFrames.last.map(FrameCursor.init(frame:))
+                : nil
+            return FramePage(frames: pageFrames, nextCursor: next, totalCount: frames.count)
+        }
+        persistence.framesByID = { _ in [] }
+
+        let loader = FramePageLoader(persistence: persistence)
+        let stream = loader.exportFrames(
+            for: .query(FrameQuery(scope: .window(sessionID: sessionID, windowID: windowID))),
+            pageSize: 2
+        )
+        XCTAssertEqual(calls.value, 0)
+
+        var iterator = stream.makeAsyncIterator()
+        let first = try await iterator.next()
+        XCTAssertEqual(first?.url, frames[0].fileURL)
+        XCTAssertEqual(calls.value, 1)
+
+        _ = try await iterator.next()
+        XCTAssertEqual(calls.value, 1)
+    }
+
+    func testFramePageLoaderPreservesExplicitSelectionOrderAcrossPages() async throws {
+        let sessionID = UUID()
+        let windowID = UUID()
+        let frames = (0 ..< 5).map { index in
+            record(sessionID: sessionID, windowID: windowID, time: TimeInterval(index))
+        }
+        var persistence = PersistenceClient.unimplemented
+        persistence.framePage = { _, _, _ in .empty }
+        persistence.framesByID = { ids in
+            ids.reversed().compactMap { id in frames.first { $0.id == id } }
+        }
+
+        let requestedIDs = [frames[3].id, frames[0].id, frames[4].id, frames[1].id]
+        let loader = FramePageLoader(persistence: persistence)
+        var loadedIDs: [UUID] = []
+        for try await frame in loader.records(for: .ids(requestedIDs), pageSize: 2) {
+            loadedIDs.append(frame.id)
+        }
+
+        XCTAssertEqual(loadedIDs, requestedIDs)
+    }
+
+    func testFramePageLoaderPropagatesPageErrorWithoutAnotherRead() async throws {
+        let sessionID = UUID()
+        let windowID = UUID()
+        let frame = record(sessionID: sessionID, windowID: windowID, time: 0)
+        let calls = LockIsolated(0)
+        var persistence = PersistenceClient.unimplemented
+        persistence.framePage = { _, after, _ in
+            calls.withValue { $0 += 1 }
+            guard after == .first else { throw StreamTestError.pageFailed }
+            return FramePage(
+                frames: [frame],
+                nextCursor: FrameCursor(frame: frame),
+                totalCount: 2
+            )
+        }
+        persistence.framesByID = { _ in [] }
+
+        let loader = FramePageLoader(persistence: persistence)
+        var iterator = loader.records(
+            for: .query(FrameQuery(scope: .window(sessionID: sessionID, windowID: windowID))),
+            pageSize: 1
+        ).makeAsyncIterator()
+        let first = try await iterator.next()
+        XCTAssertEqual(first?.id, frame.id)
+
+        do {
+            _ = try await iterator.next()
+            XCTFail("Expected the second page error")
+        } catch {
+            XCTAssertEqual(error as? StreamTestError, .pageFailed)
+        }
+        XCTAssertEqual(calls.value, 2)
+    }
+
+    func testFramePageLoaderDoesNotReadWhenConsumerIsAlreadyCancelled() async {
+        let calls = LockIsolated(0)
+        var persistence = PersistenceClient.unimplemented
+        persistence.framePage = { _, _, _ in
+            calls.withValue { $0 += 1 }
+            return .empty
+        }
+        persistence.framesByID = { _ in [] }
+        let loader = FramePageLoader(persistence: persistence)
+
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            var iterator = loader.records(
+                for: .query(FrameQuery(scope: .app(bundleIdentifier: "example")))
+            ).makeAsyncIterator()
+            return try await iterator.next()
+        }
+        _ = try? await task.value
+        XCTAssertEqual(calls.value, 0)
+    }
+
     func testStreamingCadenceExcludesCrossWindowAndSessionGaps() async throws {
         let sessionID = UUID()
         let firstWindow = UUID()
@@ -60,7 +178,7 @@ final class BackendLibraryTests: XCTestCase {
         ]
         var persistence = PersistenceClient.unimplemented
         persistence.framePage = { _, after, _ in
-            after == nil
+            after == .first
                 ? FramePage(frames: frames, nextCursor: nil, totalCount: frames.count)
                 : .empty
         }

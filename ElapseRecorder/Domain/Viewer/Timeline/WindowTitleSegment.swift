@@ -9,4 +9,5 @@ nonisolated struct WindowTitleSegment: Equatable, Identifiable {
     var startedAt: Date
     var endedAt: Date
     var screenshotCount: Int
+    var includesEnd = true
 }

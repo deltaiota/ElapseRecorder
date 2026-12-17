@@ -43,8 +43,9 @@ extension ViewerFeature.State {
 
     mutating func clearFramePage() {
         frameQuery = nil
-        nextFrameCursor = nil
+        nextFramePage = nil
         frameTotalCount = 0
+        scopeAverageInterval = nil
         isLoadingMoreFrames = false
         averageScreenshotInterval = nil
         cadenceSelection = nil
@@ -56,11 +57,10 @@ extension ViewerFeature.State {
     mutating func recordCapturedScreenshot(
         _ record: ScreenshotRecord,
         bundleIdentifier: String
-    ) {
-        let visibleEntries = isShowingFlatGallery ? flatTimelineEntries : windowTimelineEntries
-        let wasVisible = visibleEntries.contains { $0.id == record.id }
+    ) -> Bool {
         let matchesCurrentQuery = frameQuery?.matches(record, bundleIdentifier: bundleIdentifier) == true
-        if let index = apps.firstIndex(where: { $0.bundleIdentifier == bundleIdentifier }) {
+        let appIndex = apps.firstIndex { $0.bundleIdentifier == bundleIdentifier }
+        if let index = appIndex {
             let previousLastCapture = apps[index].lastCapturedAt
             apps[index].screenshotCount += 1
             apps[index].sizeBytes += record.fileSizeBytes
@@ -82,14 +82,20 @@ extension ViewerFeature.State {
             windows[index].screenshotCount += 1
         }
 
-        if isShowingFlatGallery, selectedBundleIdentifier == bundleIdentifier {
-            Self.appendIfNew(.screenshot(record), to: &flatTimelineEntries)
-        }
-        if selectedSessionID == record.sessionID,
-           selectedWindowID == record.windowID,
-           selectedSegment.map({ record.capturedAt >= $0.startedAt && record.capturedAt <= $0.endedAt }) ?? true
-        {
-            Self.appendIfNew(.screenshot(record), to: &windowTimelineEntries)
+        // A live frame is newer than *all* remaining pages, not just the displayed prefix.
+        // Inserting it before unloaded pages breaks chronological order and Shift-selection.
+        if case .after = nextFramePage {
+            if matchesCurrentQuery { frameTotalCount += 1 }
+        } else if matchesCurrentQuery || frameQuery == nil {
+            let inserted: Bool
+            if isShowingFlatGallery, selectedBundleIdentifier == bundleIdentifier {
+                inserted = Self.appendIfNew(.screenshot(record), to: &flatTimelineEntries)
+            } else if selectedSessionID == record.sessionID, selectedWindowID == record.windowID {
+                inserted = Self.appendIfNew(.screenshot(record), to: &windowTimelineEntries)
+            } else {
+                inserted = false
+            }
+            if matchesCurrentQuery, inserted { frameTotalCount += 1 }
         }
 
         if var timeline = sessionTimeline,
@@ -98,16 +104,15 @@ extension ViewerFeature.State {
         {
             timeline.lanes[laneIndex].diedAt = max(timeline.lanes[laneIndex].diedAt, record.capturedAt)
             timeline.lanes[laneIndex].screenshotCount += 1
-            if let segmentIndex = timeline.lanes[laneIndex].segments.lastIndex(where: {
-                record.capturedAt >= $0.startedAt && record.capturedAt <= $0.endedAt
-            }) {
+            if let segmentIndex = timeline.lanes[laneIndex].segments.lastIndex(where: { record.capturedAt >= $0.startedAt }) {
                 timeline.lanes[laneIndex].segments[segmentIndex].screenshotCount += 1
+                if timeline.lanes[laneIndex].segments[segmentIndex].endedAt < record.capturedAt {
+                    timeline.lanes[laneIndex].segments[segmentIndex].endedAt = record.capturedAt
+                }
             }
             sessionTimeline = timeline
         }
-        if matchesCurrentQuery, !wasVisible {
-            frameTotalCount += 1
-        }
+        return appIndex != nil
     }
 
     mutating func recordCaptureUnavailable(_ record: CaptureUnavailableRecord) {
@@ -127,20 +132,46 @@ extension ViewerFeature.State {
         }
     }
 
-    private static func appendIfNew(
-        _ entry: CaptureTimelineEntry,
-        to entries: inout [CaptureTimelineEntry]
-    ) {
-        guard !entries.contains(where: { $0.id == entry.id }) else { return }
-        entries.append(entry)
+    private static func appendIfNew(_ entry: CaptureTimelineEntry, to entries: inout [CaptureTimelineEntry]) -> Bool {
+        if let last = entries.last, last.occurredAt >= entry.occurredAt {
+            guard !entries.contains(where: { $0.id == entry.id }) else { return false }
+            let index = entries.firstIndex { $0.occurredAt > entry.occurredAt } ?? entries.endIndex
+            entries.insert(entry, at: index)
+        } else {
+            entries.append(entry)
+        }
+        return true
     }
 
-    static func appendUnique(
-        _ newEntries: [CaptureTimelineEntry],
-        to entries: inout [CaptureTimelineEntry]
-    ) {
-        var existingIDs = Set(entries.map(\.id))
-        entries.append(contentsOf: newEntries.filter { existingIDs.insert($0.id).inserted })
+    mutating func apply(_ page: FramePage, at position: FramePagePosition) {
+        let entries = page.frames.map(CaptureTimelineEntry.screenshot)
+        func update(_ current: inout [CaptureTimelineEntry]) {
+            switch position {
+            case .first, .latest: current = entries
+            case .after: current.append(contentsOf: entries)
+            case .before: current.insert(contentsOf: entries, at: 0)
+            }
+        }
+        if isShowingFlatGallery { update(&flatTimelineEntries) } else { update(&windowTimelineEntries) }
+        nextFramePage = page.nextCursor.map { position.backwards ? .before($0) : .after($0) }
+        if let total = page.totalCount {
+            frameTotalCount = total
+            scopeAverageInterval = page.averageInterval
+            if selectedScreenshotIDs.count < 2 { averageScreenshotInterval = scopeAverageInterval }
+        }
+        if position == .latest { jumpToLatestTrigger &+= 1 }
+        isLoadingMoreFrames = false
+        isLoading = false
+    }
+
+    mutating func updateCompactedFrames(_ frames: [ScreenshotRecord]) {
+        let replacements = Dictionary(uniqueKeysWithValues: frames.map { ($0.id, $0) })
+        func update(_ entries: inout [CaptureTimelineEntry]) {
+            for index in entries.indices {
+                if let record = replacements[entries[index].id] { entries[index] = .screenshot(record) }
+            }
+        }
+        if isShowingFlatGallery { update(&flatTimelineEntries) } else { update(&windowTimelineEntries) }
     }
 
     private static func upsert(
@@ -159,6 +190,8 @@ extension ViewerFeature.State {
     mutating func clearScreenshotSelection() {
         selectedScreenshotIDs = []
         quickLookURL = nil
+        cadenceSelection = frameQuery.map(FrameSelection.query)
+        averageScreenshotInterval = scopeAverageInterval
     }
 
     func screenshotID(forFileURL url: URL) -> UUID? {

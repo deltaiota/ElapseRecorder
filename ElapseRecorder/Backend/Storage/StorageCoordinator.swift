@@ -10,6 +10,7 @@ nonisolated struct StorageCoordinatorClient {
     var setCompactionSuspended: @Sendable (_ suspended: Bool) async -> Void
     var beginMaintenance: @Sendable () async -> StorageMaintenanceLease
     var captureFilesMoved: @Sendable (_ files: [CaptureFileTransfer.File]) async -> Void
+    var mediaRemoved: @Sendable (_ files: [URL], _ sessions: [StorageDeletionSession], _ jobs: Set<UUID>) async -> Void
     var endMaintenance: @Sendable (_ lease: StorageMaintenanceLease) async throws -> Void
 }
 
@@ -35,6 +36,7 @@ extension StorageCoordinatorClient: DependencyKey {
         setCompactionSuspended: { _ in },
         beginMaintenance: { StorageMaintenanceLease(id: UUID()) },
         captureFilesMoved: { _ in },
+        mediaRemoved: { _, _, _ in },
         endMaintenance: { _ in }
     )
 
@@ -48,6 +50,7 @@ extension StorageCoordinatorClient: DependencyKey {
             setCompactionSuspended: { await coordinator.setCompactionSuspended($0) },
             beginMaintenance: { await coordinator.beginMaintenance() },
             captureFilesMoved: { await coordinator.captureFilesMoved($0) },
+            mediaRemoved: { await coordinator.mediaRemoved(files: $0, sessions: $1, jobs: $2) },
             endMaintenance: { try await coordinator.endMaintenance($0) }
         )
     }
@@ -307,6 +310,25 @@ actor StorageCoordinator {
         }
         update(&accumulators)
         update(&deferredFrames)
+    }
+
+    /// Deleted jobs will never produce the normal segment-commit event that clears backpressure.
+    func mediaRemoved(files: [URL], sessions: [StorageDeletionSession], jobs: Set<UUID>) {
+        releaseCommittedSpoolPressure(files)
+        var cancelled = jobs
+        for session in sessions {
+            if let failed = failedJobsBySession.removeValue(forKey: session.id) { cancelled.formUnion(failed) }
+        }
+        if !jobs.isEmpty {
+            for id in failedJobsBySession.keys {
+                failedJobsBySession[id]?.subtract(jobs)
+                if failedJobsBySession[id]?.isEmpty == true { failedJobsBySession[id] = nil }
+            }
+        }
+        resolve {
+            if case let .segmentFailed(jobID, _) = $0 { return cancelled.contains(jobID) }
+            return false
+        }
     }
 
     func endMaintenance(_ lease: StorageMaintenanceLease) throws {

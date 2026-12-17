@@ -10,14 +10,16 @@ nonisolated struct FrameQuery: Equatable, Hashable {
     }
 
     let scope: Scope
-    /// Inclusive capture-time bounds. `nil` means the complete scope.
+    /// Title changes belong to the new segment. Only the last segment includes its end.
     let capturedAt: ClosedRange<Date>?
+    let includesEnd: Bool
     /// Inclusive terminal keyset coordinate used to freeze multi-pass readers such as export.
     let through: FrameCursor?
 
-    init(scope: Scope, capturedAt: ClosedRange<Date>? = nil, through: FrameCursor? = nil) {
+    init(scope: Scope, capturedAt: ClosedRange<Date>? = nil, includesEnd: Bool = true, through: FrameCursor? = nil) {
         self.scope = scope
         self.capturedAt = capturedAt
+        self.includesEnd = includesEnd
         self.through = through
     }
 }
@@ -33,7 +35,7 @@ extension FrameQuery {
             sessionID == record.sessionID && windowID == record.windowID
         }
         guard scopeMatches else { return false }
-        if let capturedAt, !capturedAt.contains(record.capturedAt) { return false }
+        if let capturedAt, !capturedAt.contains(record.capturedAt) || (!includesEnd && record.capturedAt == capturedAt.upperBound) { return false }
         guard let through else { return true }
         if record.capturedAt != through.capturedAt {
             return record.capturedAt < through.capturedAt
@@ -58,17 +60,39 @@ nonisolated struct FrameCursor: Equatable, Hashable {
     }
 }
 
-/// One bounded presentation/export page. `totalCount` describes the whole immutable query scope,
-/// not just this page. A nil cursor means the page reached the end of the scope.
+/// Direction changes which side of the keyset to read, never the export order or scope.
+nonisolated enum FramePagePosition: Equatable {
+    case first, latest
+    case after(FrameCursor), before(FrameCursor)
+
+    var cursor: FrameCursor? {
+        switch self {
+        case .first, .latest: nil
+        case let .after(cursor), let .before(cursor): cursor
+        }
+    }
+
+    var backwards: Bool {
+        switch self {
+        case .latest, .before: true
+        case .first, .after: false
+        }
+    }
+}
+
+/// Frames always arrive in chronological order. Only an initial gallery page computes a summary;
+/// continuation pages and frozen exports must not recount the entire query on every read.
 nonisolated struct FramePage: Equatable {
     let frames: [ScreenshotRecord]
     let nextCursor: FrameCursor?
-    let totalCount: Int
+    let totalCount: Int?
+    let averageInterval: TimeInterval?
 
-    init(frames: [ScreenshotRecord], nextCursor: FrameCursor?, totalCount: Int) {
+    init(frames: [ScreenshotRecord], nextCursor: FrameCursor?, totalCount: Int? = nil, averageInterval: TimeInterval? = nil) {
         self.frames = frames
         self.nextCursor = nextCursor
-        self.totalCount = max(0, totalCount)
+        self.totalCount = totalCount
+        self.averageInterval = averageInterval
     }
 
     static let empty = Self(frames: [], nextCursor: nil, totalCount: 0)

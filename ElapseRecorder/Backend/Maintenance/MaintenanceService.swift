@@ -15,6 +15,7 @@ nonisolated struct MaintenanceServiceClient {
         _ environment: MaintenanceEnvironment,
         _ policy: @escaping RetentionPolicyProvider
     ) async -> Void
+    var withExportAccess: @Sendable (_ operation: @Sendable () async -> Void) async -> Void
     var recover: @Sendable (_ environment: MaintenanceEnvironment) async throws -> Void
     var integritySweep: @Sendable (_ environment: MaintenanceEnvironment) async throws -> StorageIntegrityResult
     var deleteSessions: @Sendable (_ ids: [UUID], _ environment: MaintenanceEnvironment) async throws -> Int
@@ -32,6 +33,7 @@ extension MaintenanceServiceClient: DependencyKey {
             startDailyRetention: { environment, policy in
                 await service.startDailyRetention(environment: environment, policy: policy)
             },
+            withExportAccess: { await service.withExportAccess($0) },
             recover: { try await service.recover(environment: $0) },
             integritySweep: { try await service.integritySweep(environment: $0) },
             deleteSessions: { try await service.deleteSessions($0, environment: $1) },
@@ -43,6 +45,7 @@ extension MaintenanceServiceClient: DependencyKey {
 
     static let testValue = Self(
         startDailyRetention: { _, _ in },
+        withExportAccess: { await $0() },
         recover: { _ in },
         integritySweep: { _ in .empty },
         deleteSessions: { _, _ in 0 },
@@ -90,6 +93,13 @@ actor MaintenanceService {
         }
     }
 
+    /// Keep retention and relocation out of a multi-pass export, without pausing capture.
+    func withExportAccess(_ operation: @Sendable () async -> Void) async {
+        await acquire()
+        defer { release() }
+        if !Task.isCancelled { await operation() }
+    }
+
     func recover(environment: MaintenanceEnvironment) async throws {
         try await serialized(environment: environment) {
             try await self.recoverPending(environment: environment)
@@ -101,23 +111,17 @@ actor MaintenanceService {
             try await self.recoverPending(environment: environment)
 
             let index = try await environment.persistence.screenshotFileIndex()
-            let recordedPaths = Set(index.map { URL(filePath: $0.path, directoryHint: .notDirectory).standardizedFileURL.path })
             let files = try await environment.fileStorage.captureFileURLs()
-            // A partial belongs to a durable segment manifest. Storage recovery, not a generic
-            // orphan sweep, decides whether it is resumable or disposable.
-            let orphanFiles = files.filter {
-                !$0.lastPathComponent.hasSuffix(".partial.mov")
-                    && !recordedPaths.contains($0.standardizedFileURL.path)
+            let inspection = try await environment.fileStorage.inspectCaptureFiles(index, files)
+            if !inspection.missing.isEmpty {
+                let jobs = try await environment.persistence.discardMissingAssets(inspection.missing.map(\.id))
+                let missingURLs = inspection.missing.map { URL(filePath: $0.path, directoryHint: .notDirectory) }
+                await environment.storageCoordinator.mediaRemoved(missingURLs, [], jobs)
             }
-            let existing = await environment.fileStorage.filterExistingPaths(index.map(\.path))
-            let missingIDs = index.lazy.filter { !existing.contains($0.path) }.map(\.id)
-            let uniqueMissingIDs = Array(Set(missingIDs))
-
-            try await environment.persistence.deleteScreenshots(uniqueMissingIDs)
-            let reclaimed = try await environment.fileStorage.removeFiles(orphanFiles)
+            let reclaimed = try await environment.fileStorage.removeFilesStrict(inspection.orphans)
             return StorageIntegrityResult(
-                removedRecordCount: uniqueMissingIDs.count,
-                removedFileCount: orphanFiles.count,
+                removedRecordCount: inspection.missing.count,
+                removedFileCount: inspection.orphans.count,
                 reclaimedBytes: reclaimed
             )
         }
@@ -210,10 +214,9 @@ actor MaintenanceService {
         _ manifest: StorageDeletionManifest,
         environment: MaintenanceEnvironment
     ) async throws {
+        // Tombstoned jobs cannot run again, even if an unavailable disk delays physical cleanup.
+        await environment.storageCoordinator.mediaRemoved(manifest.fileURLs, manifest.sessions, [])
         _ = try await environment.fileStorage.removeFilesStrict(manifest.fileURLs)
-        for session in manifest.sessions {
-            try? await environment.fileStorage.deleteSessionCaptures(session.bundleIdentifier, session.id)
-        }
         try await environment.persistence.finalizeSessionDeletion(manifest.id)
     }
 

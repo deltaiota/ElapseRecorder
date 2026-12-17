@@ -1,5 +1,6 @@
 import ComposableArchitecture
 import CoreGraphics
+import Darwin
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -11,11 +12,23 @@ nonisolated struct VideoFrameExtractorClient {
     var temporaryImageFileAtTime: @Sendable (
         _ videoURL: URL,
         _ time: FramePresentationTime
-    ) async throws -> URL
+    ) async throws -> QuickLookImage
 }
 
-private nonisolated enum FrameExtractionError: Error {
+/// Own only the extracted image, never an original capture. Cancelled or superseded
+/// requests release their temporary file even when their result never reaches the viewer.
+final nonisolated class QuickLookImage: Equatable, Sendable {
+    let url = FileManager.default.temporaryDirectory.appending(path: "elapse-ql-\(UUID()).heic", directoryHint: .notDirectory)
+
+    deinit { Darwin.unlink(url.path(percentEncoded: false)) }
+
+    static func == (lhs: QuickLookImage, rhs: QuickLookImage) -> Bool { lhs === rhs }
+}
+
+private nonisolated enum FrameExtractionError: LocalizedError {
     case encoderUnavailable
+
+    var errorDescription: String? { String(localized: "Could not prepare this frame for Quick Look.") }
 }
 
 extension VideoFrameExtractorClient: DependencyKey {
@@ -29,10 +42,10 @@ extension VideoFrameExtractorClient: DependencyKey {
             let image = try await FrameReader.shared.image(
                 for: .videoFrame(video: videoURL, presentationTime: time)
             )
-            let url = FileManager.default.temporaryDirectory
-                .appending(path: "elapse-ql-\(UUID().uuidString).heic")
+            try Task.checkCancellation()
+            let preview = QuickLookImage()
             guard let destination = CGImageDestinationCreateWithURL(
-                url as CFURL,
+                preview.url as CFURL,
                 UTType.heic.identifier as CFString,
                 1,
                 nil
@@ -45,7 +58,7 @@ extension VideoFrameExtractorClient: DependencyKey {
             guard CGImageDestinationFinalize(destination) else {
                 throw FrameExtractionError.encoderUnavailable
             }
-            return url
+            return preview
         }
     )
 

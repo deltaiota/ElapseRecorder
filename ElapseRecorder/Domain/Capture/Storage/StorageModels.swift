@@ -218,6 +218,8 @@ nonisolated struct SegmentJobCommit: Equatable {
 
 nonisolated struct SegmentCleanupManifest: Equatable {
     var jobID: UUID
+    var finalURL: URL
+    var verifiedBytes: Int
     var spoolURLs: [URL]
 }
 

@@ -6,6 +6,13 @@ nonisolated struct ScreenshotFileReference: Equatable {
     var id: UUID
     var path: String
     var sizeBytes: Int
+    /// A pending job reserves its path before writing, and committed spools can already be gone.
+    var canPrune: Bool
+}
+
+nonisolated struct CaptureFileInspection {
+    var missing: [ScreenshotFileReference] = []
+    var orphans: [URL] = []
 }
 
 /// The result of a storage integrity sweep: records removed because their file was missing, and

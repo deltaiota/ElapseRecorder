@@ -44,6 +44,7 @@ struct AppFeature: Reducer {
         case removeViewerAppFromWhitelistButtonTapped(AppCaptureSummary)
         case addViewerAppToWhitelistButtonTapped(AppCaptureSummary)
         case deleteViewerAppButtonTapped(AppCaptureSummary)
+        case appRemovalPrepared(String)
         case savedWhitelistLoaded([WhitelistedAppConfig])
         case whitelistSaveFailed(String)
     }
@@ -86,11 +87,12 @@ struct AppFeature: Reducer {
                     }
                 )
 
-            case .captureEngine(.sessionClosed):
-                return .merge(
-                    .send(.viewer(.refresh)),
-                    .send(.maintenanceRequested)
-                )
+            case let .captureEngine(.sessionClosed(bundleIdentifier)):
+                if state.viewer.storageOperation == .waitingForSessionEnd(bundleIdentifier) {
+                    state.viewer.storageOperation = .deletingApp
+                    return .merge(deleteAppCaptures(bundleIdentifier), .send(.maintenanceRequested))
+                }
+                return .merge(.send(.viewer(.refresh)), .send(.maintenanceRequested))
 
             case let .captureEngine(.recordingServiceEvent(.frameCommitted(handle, record))):
                 state.committedFrameBundleIdentifiers[record.id] = handle.bundleIdentifier
@@ -139,6 +141,16 @@ struct AppFeature: Reducer {
 
             case let .maintenanceFailed(message):
                 return .send(.viewer(.loadingFailed(message)))
+
+            case let .viewer(.appsLoaded(apps)):
+                // An app with no recordings still has a selectable capture inspector.
+                if let selected = state.viewer.selectedBundleIdentifier,
+                   !apps.contains(where: { $0.id == selected }),
+                   !state.whitelistConfigs.contains(where: { $0.id == selected })
+                {
+                    state.viewer.clearSelection()
+                }
+                return .none
 
             case .captureEngine, .viewer:
                 return .none
@@ -255,9 +267,33 @@ struct AppFeature: Reducer {
                 return persistWhitelist(state.whitelistConfigs)
 
             case let .deleteViewerAppButtonTapped(app):
-                state.whitelistConfigs.removeAll { $0.bundleIdentifier == app.bundleIdentifier }
+                guard !state.viewer.isExporting, state.viewer.storageOperation == nil else { return .none }
+                state.viewer.storageOperation = .deletingApp
+                guard state.whitelistConfigs.contains(where: { $0.id == app.id }) else {
+                    return .send(.appRemovalPrepared(app.id))
+                }
+                let remaining = state.whitelistConfigs.filter { $0.id != app.id }
+                let whitelistConfiguration = whitelistConfiguration
+                return .run { send in
+                    do {
+                        try await whitelistConfiguration.save(remaining)
+                        await send(.appRemovalPrepared(app.id))
+                    } catch {
+                        await send(.viewer(.storageOperationFailed(error.localizedDescription)))
+                    }
+                }
+
+            case let .appRemovalPrepared(bundleIdentifier):
+                state.whitelistConfigs.removeAll { $0.id == bundleIdentifier }
                 state.whitelistError = nil
-                return deleteApp(app, remainingWhitelistConfigs: state.whitelistConfigs)
+                let stop = Effect<Action>.send(.captureEngine(.whitelistUpdated(state.whitelistConfigs)))
+                // The close event follows the last in-flight capture, spool flush and database close.
+                // Taking a maintenance lease before then would block the very flush we need.
+                if state.captureEngine.activeSessions[bundleIdentifier] != nil {
+                    state.viewer.storageOperation = .waitingForSessionEnd(bundleIdentifier)
+                    return stop
+                }
+                return .merge(stop, deleteAppCaptures(bundleIdentifier))
 
             case let .savedWhitelistLoaded(configs):
                 state.setWhitelistConfigs(configs)
@@ -289,27 +325,17 @@ struct AppFeature: Reducer {
         )
     }
 
-    private func deleteApp(
-        _ app: AppCaptureSummary,
-        remainingWhitelistConfigs: [WhitelistedAppConfig]
-    ) -> Effect<Action> {
-        let fileStorage = fileStorage
-        let persistence = persistence
-        let whitelistConfiguration = whitelistConfiguration
-
-        return .merge(
-            .send(.captureEngine(.whitelistUpdated(remainingWhitelistConfigs))),
-            .run { send in
-                do {
-                    try await whitelistConfiguration.save(remainingWhitelistConfigs)
-                    try await fileStorage.deleteAppCaptures(app.bundleIdentifier)
-                    try await persistence.deleteApp(app.bundleIdentifier)
-                    await send(.viewer(.refresh))
-                } catch {
-                    await send(.whitelistSaveFailed(error.localizedDescription))
-                }
+    private func deleteAppCaptures(_ bundleIdentifier: String) -> Effect<Action> {
+        let maintenance = maintenance
+        let environment = MaintenanceEnvironment(persistence: persistence, fileStorage: fileStorage, storageCoordinator: storageCoordinator)
+        return .run { send in
+            do {
+                let count = try await maintenance.deleteBefore(.distantFuture, [bundleIdentifier], environment)
+                await send(.viewer(.bulkDeleteFinished(deletedSessionCount: count)))
+            } catch {
+                await send(.viewer(.storageOperationFailed(error.localizedDescription)))
             }
-        )
+        }
     }
 }
 

@@ -83,8 +83,6 @@ nonisolated struct FileStorageClient {
     var selectCaptureRoot: @MainActor @Sendable (_ directory: URL?) -> Void
     var screenshotURL: @Sendable (_ session: CaptureSession, _ window: MonitoredWindow, _ capturedAt: Date, _ format: CaptureImageFormat) throws -> URL
     var write: @Sendable (_ data: Data, _ url: URL) async throws -> Int
-    var deleteSessionCaptures: @Sendable (_ bundleIdentifier: String, _ sessionID: UUID) async throws -> Void
-    var deleteAppCaptures: @Sendable (_ bundleIdentifier: String) async throws -> Void
     /// Unique durable spool location for a frame. Callers must never reuse a frame UUID.
     var spoolFrameURL: @Sendable (_ handle: RecordingSessionHandle, _ windowID: UUID, _ frameID: UUID, _ format: CaptureImageFormat) throws -> URL
     /// Unique staging and immutable ready locations for a segment asset.
@@ -97,11 +95,7 @@ nonisolated struct FileStorageClient {
     var probeWritable: @Sendable () async throws -> Void
     /// Only files in the recorder's storage layout are candidates for an orphan sweep.
     var captureFileURLs: @Sendable () async throws -> [URL]
-    /// Of the given absolute paths, those that still exist on disk (root-agnostic existence
-    /// check so records written under a previous capture location aren't wrongly pruned).
-    var filterExistingPaths: @Sendable (_ paths: [String]) async -> Set<String>
-    /// Deletes the given files (ignoring any that are already gone) and returns bytes reclaimed.
-    var removeFiles: @Sendable (_ urls: [URL]) async throws -> Int
+    var inspectCaptureFiles: @Sendable ([ScreenshotFileReference], [URL]) async throws -> CaptureFileInspection
     /// Tombstone deletion: ignores only missing files and surfaces every other failure for retry.
     var removeFilesStrict: @Sendable (_ urls: [URL]) async throws -> Int
 }
@@ -111,8 +105,8 @@ nonisolated struct PersistenceClient {
     var closeSession: @Sendable (_ sessionID: UUID, _ endedAt: Date) async throws -> Void
     var closeOpenSessions: @Sendable (_ endedAt: Date) async throws -> Int
     var deleteSession: @Sendable (_ sessionID: UUID) async throws -> Void
-    var deleteApp: @Sendable (_ bundleIdentifier: String) async throws -> Void
-    var deleteScreenshots: @Sendable (_ ids: [UUID]) async throws -> Void
+    /// Discard missing physical assets, returning the IDs of segment jobs they invalidated.
+    var discardMissingAssets: @Sendable (_ assetIDs: [UUID]) async throws -> Set<UUID>
     var screenshotFileIndex: @Sendable () async throws -> [ScreenshotFileReference]
     var captureFilesForMove: @Sendable (_ directory: URL) async throws -> [CaptureFileTransfer.File]
     var commitCaptureMove: @Sendable (_ files: [CaptureFileTransfer.File], _ directory: URL) async throws -> Void
@@ -159,8 +153,7 @@ nonisolated struct PersistenceClient {
     var screenshotsForWindow: @Sendable (_ windowID: UUID) async throws -> [ScreenshotRecord]
     var screenshotsForApp: @Sendable (_ bundleIdentifier: String) async throws -> [ScreenshotRecord]
     /// A stable, bounded keyset page in chronological `(capturedAt, id)` order.
-    var framePage: @Sendable (_ query: FrameQuery, _ after: FrameCursor?, _ limit: Int) async throws -> FramePage
-    /// Count for the complete descriptor, independent of the current presentation page.
+    var framePage: @Sendable (_ query: FrameQuery, _ position: FramePagePosition, _ limit: Int) async throws -> FramePage
     /// Freezes a query at its current inclusive terminal keyset coordinate in one read transaction.
     var frameQuerySnapshot: @Sendable (_ query: FrameQuery) async throws -> FrameQuerySnapshot
     var frameCount: @Sendable (_ query: FrameQuery) async throws -> Int

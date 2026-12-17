@@ -39,12 +39,16 @@ struct ViewerView: View {
                     Label("Manage Storage", systemSymbol: .externaldrive)
                 }
                 .help("Manage storage")
-                .disabled(store.isExporting)
+                .disabled(store.isExporting || store.storageOperation != nil)
             }
         }
         .sheet(isPresented: $isShowingStorageManagement) {
             StorageManagementView(store: store)
         }
+        .alert(Text(store.errorMessage ?? ""), isPresented: Binding(
+            get: { store.errorMessage != nil && !isShowingStorageManagement },
+            set: { if !$0 { store.send(.errorDismissed) } }
+        )) {}
     }
 
     /// The selected app, resolved from captured apps or synthesized from a whitelist entry
@@ -83,7 +87,7 @@ struct ViewerView: View {
             whitelistConfig: captureConfiguration.whitelistConfigs
                 .first { $0.bundleIdentifier == selectedApp.bundleIdentifier },
             isRunning: captureConfiguration.runningApplicationBundleIdentifiers.contains(selectedApp.bundleIdentifier),
-            isCapturing: captureConfiguration.activeCaptureBundleIdentifiers.contains(selectedApp.bundleIdentifier)
+            isCapturing: captureConfiguration.hasSession(for: selectedApp.bundleIdentifier)
         )
     }
 }
@@ -95,6 +99,11 @@ extension ViewerView {
         var activeCaptureBundleIdentifiers: Set<String> = []
         var runningApplicationBundleIdentifiers: Set<String> = []
         var unavailableReasonsByBundleIdentifier: [String: CaptureUnavailableReason] = [:]
+        var pausedBundleIdentifiers: Set<String> = []
+
+        func hasSession(for bundleIdentifier: String) -> Bool {
+            activeCaptureBundleIdentifiers.contains(bundleIdentifier) || pausedBundleIdentifiers.contains(bundleIdentifier)
+        }
     }
 
     enum CaptureCommand: Equatable {

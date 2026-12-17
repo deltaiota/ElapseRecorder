@@ -171,12 +171,13 @@ struct AppSidebarRow: View {
             whitelistConfig: WhitelistedAppConfig?,
             isRunning: Bool,
             isCapturing: Bool,
+            isPaused: Bool = false,
             unavailableReason: CaptureUnavailableReason? = nil
         ) {
             self.app = app
             captureIndicator = if let unavailableReason {
                 .unavailable(unavailableReason)
-            } else if isCapturing {
+            } else if isCapturing, !isPaused {
                 .capturing
             } else {
                 nil

@@ -285,6 +285,22 @@
         }
       }
     },
+    "A screenshot could not be read: %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A screenshot could not be read: %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取截图：%@。"
+          }
+        }
+      }
+    },
     "About %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -413,6 +429,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全部应用"
+          }
+        }
+      }
+    },
+    "Allow Elapse Recorder in Privacy & Security → Screen & System Audio Recording, then reopen the app if prompted." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Elapse Recorder in Privacy & Security → Screen & System Audio Recording, then reopen the app if prompted."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在“隐私与安全性”→“屏幕与系统音频录制”中允许Elapse Recorder，并按提示重新打开应用。"
           }
         }
       }
@@ -935,15 +967,49 @@
     "Capturing %lld Apps" : {
       "localizations" : {
         "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Capturing %lld App"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Capturing %lld Apps"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "正在捕获%lld个应用"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Check Again" : {
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Capturing %lld Apps"
+            "value" : "Check Again"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在捕获%lld个应用"
+            "value" : "重新检查"
           }
         }
       }
@@ -1259,6 +1325,22 @@
         }
       }
     },
+    "Connect your capture drives first. Removed files and library records can’t be restored." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect your capture drives first. Removed files and library records can’t be restored."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先连接存有捕获内容的磁盘。删除的文件和资料库记录无法恢复。"
+          }
+        }
+      }
+    },
     "Container" : {
       "localizations" : {
         "en" : {
@@ -1399,6 +1481,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认（Application Support）"
+          }
+        }
+      }
+    },
+    "Could not prepare this frame for Quick Look." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not prepare this frame for Quick Look."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法为此帧生成快速查看预览。"
           }
         }
       }
@@ -1950,22 +2048,6 @@
         }
       }
     },
-    "Grant Permission" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grant Permission"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "授予权限"
-          }
-        }
-      }
-    },
     "HEIC, good clarity with moderate file size" : {
       "localizations" : {
         "en" : {
@@ -2027,22 +2109,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更高质量"
-          }
-        }
-      }
-    },
-    "If granting permission failed, open System Settings > Privacy & Security > Screen & System Audio Recording (click to open), remove Elapse Recorder and add it back, then reopen the app." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If granting permission failed, open System Settings > Privacy & Security > Screen & System Audio Recording (click to open), remove Elapse Recorder and add it back, then reopen the app."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "如果授予权限失败，请打开“系统设置 > 隐私与安全性 > 屏幕与系统音频录制”（点按以打开），移除Elapse Recorder后重新添加，然后重新打开应用。"
           }
         }
       }
@@ -2754,6 +2820,22 @@
         }
       }
     },
+    "Open System Settings…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open System Settings…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开系统设置…"
+          }
+        }
+      }
+    },
     "Pause" : {
       "localizations" : {
         "en" : {
@@ -2931,18 +3013,18 @@
         }
       }
     },
-    "Remove database entries whose files are missing and delete capture files no longer referenced." : {
+    "Remove missing captures from the library and delete unused capture files." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove database entries whose files are missing and delete capture files no longer referenced."
+            "value" : "Remove missing captures from the library and delete unused capture files."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "移除文件已丢失的数据库记录，并删除不再被引用的截图文件。"
+            "value" : "从资料库移除文件已丢失的记录，并删除未使用的捕获文件。"
           }
         }
       }
@@ -3124,6 +3206,38 @@
         }
       }
     },
+    "Run integrity sweep?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run integrity sweep?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行完整性清理？"
+          }
+        }
+      }
+    },
+    "Run…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行…"
+          }
+        }
+      }
+    },
     "Running Applications" : {
       "localizations" : {
         "en" : {
@@ -3217,22 +3331,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在Elapse Recorder捕获窗口之前，需要先授予屏幕录制权限。"
-          }
-        }
-      }
-    },
-    "Screen Recording permission needs to be granted before capturing app windows." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Screen Recording permission needs to be granted before capturing app windows."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在捕获应用窗口之前，需要先授予屏幕录制权限。"
           }
         }
       }
@@ -3735,6 +3833,22 @@
         }
       }
     },
+    "Stop capture before deleting an active session." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop capture before deleting an active session."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先停止捕获，再删除正在录制的会话。"
+          }
+        }
+      }
+    },
     "Target length" : {
       "localizations" : {
         "en" : {
@@ -3747,6 +3861,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目标时长"
+          }
+        }
+      }
+    },
+    "The completed timelapse could not be saved: %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The completed timelapse could not be saved: %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存导出的延时视频：%@。"
+          }
+        }
+      }
+    },
+    "The export destination is one of the source media files." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The export destination is one of the source media files."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出位置与源文件相同，请选择其他位置。"
+          }
+        }
+      }
+    },
+    "The screenshot source changed during export (expected %lld frames, found %lld)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The screenshot source changed during export (expected %lld frames, found %lld)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出时截图来源发生变化（预计%1$lld帧，实际%2$lld帧）。"
+          }
+        }
+      }
+    },
+    "The timelapse could not be encoded: %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The timelapse could not be encoded: %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法编码延时视频：%@。"
+          }
+        }
+      }
+    },
+    "There are no screenshots to export." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are no screenshots to export."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可供导出的截图。"
           }
         }
       }
@@ -3779,6 +3973,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这将永久删除该会话及其截图。"
+          }
+        }
+      }
+    },
+    "This removes %@ from the whitelist and permanently deletes all its sessions and screenshots." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This removes %@ from the whitelist and permanently deletes all its sessions and screenshots."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这将从白名单移除%@，并永久删除其所有会话和截图。"
           }
         }
       }
@@ -3898,15 +4108,33 @@
     "Total %lld Screenshots" : {
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Total %lld Screenshots"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Total %lld Screenshot"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Total %lld Screenshots"
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "共%lld张截图"
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "共%lld张截图"
+                }
+              }
+            }
           }
         }
       }

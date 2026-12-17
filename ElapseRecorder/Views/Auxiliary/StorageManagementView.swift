@@ -21,6 +21,7 @@ struct StorageManagementView: View {
     @State private var isSelectingApps = false
     @State private var isConfirmingDeletion = false
     @State private var isConfirmingRetention = false
+    @State private var isConfirmingSweep = false
     @State private var isChoosingFolder = false
     @State private var proposedFolder: URL?
     @State private var isConfirmingLocation = false
@@ -188,9 +189,15 @@ struct StorageManagementView: View {
     private var integritySweep: some View {
         Section("Integrity Sweep") {
             HStack(spacing: 12) {
-                description("Remove database entries whose files are missing and delete capture files no longer referenced.")
-                Button("Run") { store.send(.runIntegritySweepButtonTapped) }
+                description("Remove missing captures from the library and delete unused capture files.")
+                Button("Run…") { isConfirmingSweep = true }
                     .fixedSize()
+                    .confirmationDialog("Run integrity sweep?", isPresented: $isConfirmingSweep, titleVisibility: .visible) {
+                        Button("Run", role: .destructive) { store.send(.runIntegritySweepButtonTapped) }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Connect your capture drives first. Removed files and library records can’t be restored.")
+                    }
             }
         }
     }

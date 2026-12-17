@@ -15,8 +15,8 @@ struct MenuBarView: View {
     let updater: SPUUpdater
 
     @Environment(\.openWindow) private var openWindow
-    @State private var selectedImageFormat = Defaults[.captureImageFormat]
-    @State private var selectedHEICQuality = Defaults[.captureHEICQuality]
+    @Default(.captureImageFormat) private var selectedImageFormat
+    @Default(.captureHEICQuality) private var selectedHEICQuality
 
     private var shortVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -56,11 +56,6 @@ struct MenuBarView: View {
                 NSApp.terminate(nil)
             }
             .keyboardShortcut("q")
-            .onAppear {
-                selectedImageFormat = Defaults[.captureImageFormat]
-                selectedHEICQuality = Defaults[.captureHEICQuality]
-                applyScreenshotQualityPreset(selectedScreenshotQualityPreset)
-            }
         }
     }
 
@@ -110,8 +105,8 @@ struct MenuBarView: View {
 
         case .manual:
             Button(
-                context.isCapturing ? "Stop Capture" : "Start Capture",
-                systemSymbol: context.isCapturing ? .stopFill : .recordCircle
+                context.hasSession ? "Stop Capture" : "Start Capture",
+                systemSymbol: context.hasSession ? .stopFill : .recordCircle
             ) {
                 toggleCapture(for: context)
             }
@@ -163,7 +158,7 @@ struct MenuBarView: View {
         return FrontmostAppContext(
             application: application,
             config: whitelistConfig(for: application.bundleIdentifier),
-            isCapturing: store.captureEngine.activeSessions[application.bundleIdentifier].map { $0.pauseReason == nil } ?? false
+            session: store.captureEngine.activeSessions[application.bundleIdentifier]
         )
     }
 
@@ -191,8 +186,13 @@ struct MenuBarView: View {
     }
 
     private func frontmostCaptureStatusTitle(_ context: FrontmostAppContext) -> String {
-        if context.isCapturing {
-            return #tk("Capturing")
+        if let session = context.session {
+            if case let .storageUnavailable(reason) = session.pauseReason {
+                return reason == .maintenanceInProgress
+                    ? String(localized: "Capture paused for storage maintenance.")
+                    : String(localized: "Capture paused because storage is unavailable.")
+            }
+            if session.pauseReason == nil { return #tk("Capturing") }
         }
 
         switch context.config?.captureMode {
@@ -249,7 +249,7 @@ struct MenuBarView: View {
     }
 
     private func toggleCapture(for context: FrontmostAppContext) {
-        if context.isCapturing {
+        if context.hasSession {
             store.send(.captureEngine(.captureStop(context.application.bundleIdentifier)))
         } else {
             store.send(.captureEngine(.runningApplicationRegistered(context.application)))
@@ -260,8 +260,6 @@ struct MenuBarView: View {
     private func applyScreenshotQualityPreset(_ preset: ScreenshotQualityPreset) {
         selectedImageFormat = preset.format
         selectedHEICQuality = preset.heicQuality
-        Defaults[.captureImageFormat] = preset.format
-        Defaults[.captureHEICQuality] = preset.heicQuality
     }
 
     private struct ScreenshotQualityPreset: Equatable, Identifiable {
@@ -275,7 +273,9 @@ struct MenuBarView: View {
     private struct FrontmostAppContext {
         var application: RunningApplication
         var config: WhitelistedAppConfig?
-        var isCapturing: Bool
+        var session: CaptureEngineFeature.State.ActiveSession?
+        var hasSession: Bool { session != nil }
+        var isCapturing: Bool { hasSession && session?.pauseReason == nil }
     }
 
     private static let defaultScreenshotQualityPreset = ScreenshotQualityPreset(

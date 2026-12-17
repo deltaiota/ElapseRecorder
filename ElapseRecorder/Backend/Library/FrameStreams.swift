@@ -1,8 +1,97 @@
 import Foundation
 
+/// Pull-based state for a single record stream. A page is retained only until its records have
+/// been consumed; the next page is not requested until the consumer asks for another record.
+private actor FrameRecordSource {
+    private let selection: FrameSelection
+    private let pageSize: Int
+    private let page: @Sendable (FrameQuery, FramePagePosition, Int) async throws -> FramePage
+    private let byID: @Sendable ([UUID]) async throws -> [ScreenshotRecord]
+
+    private var cursor: FrameCursor?
+    private var explicitIndex = 0
+    private var bufferedRecords: [ScreenshotRecord] = []
+    private var bufferedIndex = 0
+    private var isFinished = false
+
+    init(
+        selection: FrameSelection,
+        pageSize: Int,
+        page: @escaping @Sendable (FrameQuery, FramePagePosition, Int) async throws -> FramePage,
+        byID: @escaping @Sendable ([UUID]) async throws -> [ScreenshotRecord]
+    ) {
+        self.selection = selection
+        self.pageSize = pageSize
+        self.page = page
+        self.byID = byID
+    }
+
+    func next() async throws -> ScreenshotRecord? {
+        try Task.checkCancellation()
+
+        while true {
+            if bufferedIndex < bufferedRecords.count {
+                let record = bufferedRecords[bufferedIndex]
+                bufferedIndex += 1
+                return record
+            }
+
+            bufferedRecords = []
+            bufferedIndex = 0
+            guard !isFinished else { return nil }
+
+            switch selection {
+            case let .query(query):
+                let previousCursor = cursor
+                let loaded = try await page(query, previousCursor.map(FramePagePosition.after) ?? .first, pageSize)
+                try Task.checkCancellation()
+
+                bufferedRecords = loaded.frames
+                guard loaded.nextCursor != previousCursor else {
+                    // A malformed persistence implementation must not spin forever.
+                    isFinished = true
+                    continue
+                }
+                cursor = loaded.nextCursor
+                isFinished = cursor == nil
+
+            case let .ids(ids):
+                guard explicitIndex < ids.endIndex else {
+                    isFinished = true
+                    continue
+                }
+
+                let end = ids.index(
+                    explicitIndex,
+                    offsetBy: pageSize,
+                    limitedBy: ids.endIndex
+                ) ?? ids.endIndex
+                let requestedIDs = Array(ids[explicitIndex ..< end])
+                explicitIndex = end
+
+                let loaded = try await byID(requestedIDs)
+                try Task.checkCancellation()
+                if loaded.count == requestedIDs.count,
+                   zip(loaded, requestedIDs).allSatisfy({ $0.id == $1 })
+                {
+                    bufferedRecords = loaded
+                } else {
+                    var recordsByID: [UUID: ScreenshotRecord] = [:]
+                    recordsByID.reserveCapacity(loaded.count)
+                    for record in loaded {
+                        recordsByID[record.id] = record
+                    }
+                    bufferedRecords = requestedIDs.compactMap { recordsByID[$0] }
+                }
+                isFinished = explicitIndex == ids.endIndex
+            }
+        }
+    }
+}
+
 /// Sendable persistence endpoints used to restart a query stream without retaining its records.
 nonisolated struct FramePageLoader {
-    var page: @Sendable (_ query: FrameQuery, _ after: FrameCursor?, _ limit: Int) async throws -> FramePage
+    var page: @Sendable (_ query: FrameQuery, _ position: FramePagePosition, _ limit: Int) async throws -> FramePage
     var count: @Sendable (_ query: FrameQuery) async throws -> Int
     var snapshot: @Sendable (_ query: FrameQuery) async throws -> FrameQuerySnapshot
     var byID: @Sendable (_ ids: [UUID]) async throws -> [ScreenshotRecord]
@@ -38,65 +127,32 @@ nonisolated struct FramePageLoader {
         for selection: FrameSelection,
         pageSize: Int = 256
     ) -> AsyncThrowingStream<ScreenshotRecord, Error> {
-        let boundedPageSize = min(1000, max(1, pageSize))
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    switch selection {
-                    case let .query(query):
-                        var cursor: FrameCursor?
-                        repeat {
-                            try Task.checkCancellation()
-                            let loaded = try await page(query, cursor, boundedPageSize)
-                            for frame in loaded.frames {
-                                continuation.yield(frame)
-                            }
-                            guard loaded.nextCursor != cursor else {
-                                // A malformed persistence implementation must not spin forever.
-                                cursor = nil
-                                break
-                            }
-                            cursor = loaded.nextCursor
-                        } while cursor != nil
-
-                    case let .ids(ids):
-                        var start = ids.startIndex
-                        while start < ids.endIndex {
-                            try Task.checkCancellation()
-                            let end = ids.index(start, offsetBy: boundedPageSize, limitedBy: ids.endIndex) ?? ids.endIndex
-                            for frame in try await byID(Array(ids[start ..< end])) {
-                                continuation.yield(frame)
-                            }
-                            start = end
-                        }
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+        let source = recordSource(for: selection, pageSize: pageSize)
+        return AsyncThrowingStream(unfolding: {
+            try await source.next()
+        })
     }
 
     func exportFrames(
         for selection: FrameSelection,
         pageSize: Int = 256
     ) -> AsyncThrowingStream<ExportFrame, Error> {
-        let records = records(for: selection, pageSize: pageSize)
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    for try await record in records {
-                        continuation.yield(ExportFrame(record: record))
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+        let source = recordSource(for: selection, pageSize: pageSize)
+        return AsyncThrowingStream(unfolding: {
+            try await source.next().map(ExportFrame.init(record:))
+        })
+    }
+
+    private func recordSource(
+        for selection: FrameSelection,
+        pageSize: Int
+    ) -> FrameRecordSource {
+        FrameRecordSource(
+            selection: selection,
+            pageSize: min(1000, max(1, pageSize)),
+            page: page,
+            byID: byID
+        )
     }
 
     func averageInterval(for selection: FrameSelection) async throws -> TimeInterval? {
@@ -142,11 +198,48 @@ nonisolated extension ExportFrame {
 nonisolated enum ExportFrameStreams {
     typealias MissingHashResolver = @Sendable (ExportFrame) async throws -> UInt64
 
+    private actor SelectedFrameSource {
+        private let source: ExportFrameStream
+        private let options: ExportOptions
+        private let resolvedHashes: [UInt64]
+        private var iterator: AsyncThrowingStream<ExportFrame, Error>.Iterator?
+        private var sourceIndex = 0
+        private var previousHash: UInt64?
+
+        init(source: ExportFrameStream, options: ExportOptions, resolvedHashes: [UInt64]) {
+            self.source = source
+            self.options = options
+            self.resolvedHashes = resolvedHashes
+        }
+
+        func next() async throws -> ExportFrame? {
+            try Task.checkCancellation()
+            var current = iterator ?? source.stream().makeAsyncIterator()
+            defer { iterator = current }
+            while let frame = try await current.next() {
+                try Task.checkCancellation()
+                defer { sourceIndex += 1 }
+                guard ExportFrameStreams.shouldKeep(
+                    index: sourceIndex,
+                    options: options,
+                    hashes: resolvedHashes,
+                    previousHash: &previousHash
+                ) else { continue }
+                return frame
+            }
+            return nil
+        }
+    }
+
     static func storedHashes(in source: ExportFrameStream) async throws -> [UInt64] {
         var hashes: [UInt64] = []
         hashes.reserveCapacity(source.count)
         for try await frame in source.stream() {
             hashes.append(frame.perceptualHash)
+        }
+        try Task.checkCancellation()
+        guard hashes.count == source.count else {
+            throw TimelapseExportError.sourceChanged(expectedFrameCount: source.count, actualFrameCount: hashes.count)
         }
         return hashes
     }
@@ -156,6 +249,7 @@ nonisolated enum ExportFrameStreams {
         options: ExportOptions,
         resolveMissingHash: @escaping MissingHashResolver
     ) async throws -> ExportFrameStream {
+        guard options.skipSimilarFrames || options.trimRange != nil else { return source }
         var resolvedHashes: [UInt64] = []
         if options.skipSimilarFrames {
             resolvedHashes.reserveCapacity(source.count)
@@ -166,9 +260,13 @@ nonisolated enum ExportFrameStreams {
                         : frame.perceptualHash
                 )
             }
+            try Task.checkCancellation()
+            guard resolvedHashes.count == source.count else {
+                throw TimelapseExportError.sourceChanged(expectedFrameCount: source.count, actualFrameCount: resolvedHashes.count)
+            }
         }
 
-        let candidateCount = options.skipSimilarFrames ? resolvedHashes.count : source.count
+        let candidateCount = source.count
         var previousHash: UInt64?
         let selectedCount = (0 ..< candidateCount).reduce(into: 0) { count, index in
             if shouldKeep(
@@ -192,28 +290,14 @@ nonisolated enum ExportFrameStreams {
         options: ExportOptions,
         resolvedHashes: [UInt64]
     ) -> AsyncThrowingStream<ExportFrame, Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    var sourceIndex = 0
-                    var previousHash: UInt64?
-                    for try await frame in source.stream() {
-                        defer { sourceIndex += 1 }
-                        guard shouldKeep(
-                            index: sourceIndex,
-                            options: options,
-                            hashes: resolvedHashes,
-                            previousHash: &previousHash
-                        ) else { continue }
-                        continuation.yield(frame)
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+        let selectedSource = SelectedFrameSource(
+            source: source,
+            options: options,
+            resolvedHashes: resolvedHashes
+        )
+        return AsyncThrowingStream(unfolding: {
+            try await selectedSource.next()
+        })
     }
 
     private static func shouldKeep(

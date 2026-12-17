@@ -43,8 +43,8 @@ nonisolated extension GRDBPersistenceStore {
     JOIN media_assets a ON a.id = f.asset_id AND a.state = 'ready'
     """
 
-    // Start with the small set of spool assets, not every historical HEIC frame in cycle order.
-    // SQLite preserves this join order for CROSS JOIN; frames_by_asset then serves each lookup.
+    /// Start with the small set of spool assets, not every historical HEIC frame in cycle order.
+    /// SQLite preserves this join order for CROSS JOIN; frames_by_asset then serves each lookup.
     static let spoolSelectSQL = """
     SELECT f.*, s.bundle_identifier,
            a.state AS asset_state, a.byte_count AS asset_byte_count
@@ -191,18 +191,18 @@ nonisolated extension GRDBPersistenceStore {
 
     static func segmentManifest(jobID: String, db: Database) throws -> SegmentJobManifest? {
         guard let row = try Row.fetchOne(
-            db,
-            sql: """
-            SELECT j.*, s.bundle_identifier, s.process_identifier
-            FROM segment_jobs j JOIN sessions s ON s.id = j.session_id
-            WHERE j.id = ?
-            """,
-            arguments: [jobID]
-        ),
-            let id = UUID(uuidString: jobID),
-            let assetID = UUID(uuidString: row["asset_id"]),
-            let sessionID = UUID(uuidString: row["session_id"]),
-            let windowID = UUID(uuidString: row["window_id"])
+                  db,
+                  sql: """
+                  SELECT j.*, s.bundle_identifier, s.process_identifier
+                  FROM segment_jobs j JOIN sessions s ON s.id = j.session_id
+                  WHERE j.id = ?
+                  """,
+                  arguments: [jobID]
+              ),
+              let id = UUID(uuidString: jobID),
+              let assetID = UUID(uuidString: row["asset_id"]),
+              let sessionID = UUID(uuidString: row["session_id"]),
+              let windowID = UUID(uuidString: row["window_id"])
         else { return nil }
         let frameRows = try Row.fetchAll(
             db,
@@ -247,7 +247,7 @@ nonisolated extension GRDBPersistenceStore {
         var arguments: StatementArguments
     }
 
-    static func frameDescriptor(_ query: FrameQuery, after: FrameCursor?) -> FrameDescriptor {
+    static func frameDescriptor(_ query: FrameQuery, position: FramePagePosition = .first) -> FrameDescriptor {
         var predicates: [String] = []
         var values: [DatabaseValue] = []
         switch query.scope {
@@ -263,27 +263,25 @@ nonisolated extension GRDBPersistenceStore {
             values.append(windowID.databaseID.databaseValue)
         }
         if let range = query.capturedAt {
-            predicates.append("f.captured_at >= ? AND f.captured_at <= ?")
+            predicates.append("f.captured_at >= ? AND f.captured_at \(query.includesEnd ? "<=" : "<") ?")
             values.append(range.lowerBound.databaseTime.databaseValue)
             values.append(range.upperBound.databaseTime.databaseValue)
         }
         if let through = query.through {
-            predicates.append("(f.captured_at < ? OR (f.captured_at = ? AND f.id <= ?))")
-            values.append(through.capturedAt.databaseTime.databaseValue)
+            predicates.append("(f.captured_at, f.id) <= (?, ?)")
             values.append(through.capturedAt.databaseTime.databaseValue)
             values.append(through.id.databaseID.databaseValue)
         }
-        if let after {
-            predicates.append("(f.captured_at > ? OR (f.captured_at = ? AND f.id > ?))")
-            values.append(after.capturedAt.databaseTime.databaseValue)
-            values.append(after.capturedAt.databaseTime.databaseValue)
-            values.append(after.id.databaseID.databaseValue)
+        if let cursor = position.cursor {
+            predicates.append("(f.captured_at, f.id) \(position.backwards ? "<" : ">") (?, ?)")
+            values.append(cursor.capturedAt.databaseTime.databaseValue)
+            values.append(cursor.id.databaseID.databaseValue)
         }
         return FrameDescriptor(whereSQL: predicates.joined(separator: " AND "), arguments: StatementArguments(values))
     }
 
     static func frameCount(query: FrameQuery, db: Database) throws -> Int {
-        let descriptor = frameDescriptor(query, after: nil)
+        let descriptor = frameDescriptor(query)
         return try Int.fetchOne(
             db,
             sql: """
@@ -357,17 +355,25 @@ nonisolated extension GRDBPersistenceStore {
         guard !observations.isEmpty else {
             return [WindowTitleSegment(id: fallbackID, title: fallbackTitle, startedAt: bornAt, endedAt: diedAt, screenshotCount: screenshotTimes.count)]
         }
+        // Both arrays are chronological. Walk them together instead of filtering all frames
+        // again on every document title change.
+        var cursor = screenshotTimes.startIndex
         return observations.enumerated().map { index, observation in
             let isLast = index + 1 == observations.count
             let startedAt = index == 0 ? bornAt : observation.observedAt
             let endedAt = isLast ? diedAt : observations[index + 1].observedAt
-            let count = screenshotTimes.filter { $0 >= startedAt && (isLast ? $0 <= endedAt : $0 < endedAt) }.count
+            while cursor < screenshotTimes.endIndex, screenshotTimes[cursor] < startedAt { cursor += 1 }
+            let start = cursor
+            while cursor < screenshotTimes.endIndex,
+                  isLast ? screenshotTimes[cursor] <= endedAt : screenshotTimes[cursor] < endedAt
+            { cursor += 1 }
             return WindowTitleSegment(
                 id: observation.id,
                 title: observation.title,
                 startedAt: startedAt,
                 endedAt: max(startedAt, endedAt),
-                screenshotCount: count
+                screenshotCount: cursor - start,
+                includesEnd: isLast
             )
         }
     }

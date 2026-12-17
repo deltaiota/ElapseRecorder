@@ -38,8 +38,9 @@ final class GRDBPersistenceTimelineTests: GRDBPersistenceTestCase {
         )
         try await client.upsertWindow(window)
 
-        // Two screenshots in the "Untitled" segment [110, 150), two in "Notes.txt" [150, 200].
-        for (index, capturedAt) in [110, 130, 160, 200].enumerated() {
+        // The frame at the title change belongs only to the new title. The final frame
+        // completed after the last window enumeration and must remain in the segment.
+        for (index, capturedAt) in [110, 130, 150, 160, 201].enumerated() {
             let screenshot = try ScreenshotRecord(
                 id: uuid("00000000-0000-0000-0000-00000000080\(index)"),
                 windowID: window.id,
@@ -73,8 +74,8 @@ final class GRDBPersistenceTimelineTests: GRDBPersistenceTestCase {
         XCTAssertEqual(lane.windowID, window.id)
         XCTAssertEqual(lane.displayNumber, 1)
         XCTAssertEqual(lane.bornAt, Date(timeIntervalSince1970: 110))
-        XCTAssertEqual(lane.diedAt, Date(timeIntervalSince1970: 200))
-        XCTAssertEqual(lane.screenshotCount, 4)
+        XCTAssertEqual(lane.diedAt, Date(timeIntervalSince1970: 201))
+        XCTAssertEqual(lane.screenshotCount, 5)
 
         XCTAssertEqual(lane.segments.map(\.title), ["Untitled", "Notes.txt"])
         XCTAssertEqual(lane.segments.map(\.id), [firstObservation.id, secondObservation.id])
@@ -84,10 +85,18 @@ final class GRDBPersistenceTimelineTests: GRDBPersistenceTestCase {
         )
         XCTAssertEqual(
             lane.segments.map(\.endedAt),
-            [Date(timeIntervalSince1970: 150), Date(timeIntervalSince1970: 200)]
+            [Date(timeIntervalSince1970: 150), Date(timeIntervalSince1970: 201)]
         )
-        // First segment [110,150): captures at 110 and 130. Second [150,200]: 160 and 200.
-        XCTAssertEqual(lane.segments.map(\.screenshotCount), [2, 2])
+        XCTAssertEqual(lane.segments.map(\.screenshotCount), [2, 3])
+        for segment in lane.segments {
+            let query = FrameQuery(scope: .window(sessionID: session.id, windowID: window.id),
+                                   capturedAt: segment.startedAt ... segment.endedAt, includesEnd: segment.includesEnd)
+            let page = try await client.framePage(query, .first, 10)
+            let snapshot = try await client.frameQuerySnapshot(query)
+            XCTAssertEqual(page.frames.count, segment.screenshotCount)
+            XCTAssertEqual(snapshot.count, segment.screenshotCount)
+            XCTAssertTrue(page.frames.allSatisfy { query.matches($0, bundleIdentifier: session.bundleIdentifier) })
+        }
     }
 
     @MainActor
@@ -217,8 +226,7 @@ final class GRDBPersistenceTimelineTests: GRDBPersistenceTestCase {
         let older = try await client.closedSessionIDsBefore(cutoff, scope)
         XCTAssertEqual(older, [oldSession.id])
 
-        // deleteScreenshots.
-        try await client.deleteScreenshots([oldShot.id])
+        _ = try await client.discardMissingAssets([oldShot.id])
         let remaining = try await client.screenshotFileIndex()
         XCTAssertEqual(remaining.map(\.path), ["/tmp/new.heic"])
     }

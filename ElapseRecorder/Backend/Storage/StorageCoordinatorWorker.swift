@@ -159,6 +159,9 @@ extension StorageCoordinator {
     func recoverCommittedSpoolCleanup() async throws {
         var budget = StorageCPUBudget()
         for cleanup in try await persistence.pendingSegmentCleanups() {
+            // Originals and the movie may live on different drives. Never discard the last
+            // usable copy if a volume went offline or the movie was truncated since commit.
+            guard (try? await fileStorage.fileSize(cleanup.finalURL)) == cleanup.verifiedBytes else { continue }
             _ = try await fileStorage.removeFilesStrict(cleanup.spoolURLs)
             try await persistence.completeSegmentCleanup(cleanup.jobID)
             try await budget.pace()
@@ -189,7 +192,7 @@ extension StorageCoordinator {
                     }
                 case .failed:
                     guard await fileStorage.fileExists(item.registration.spoolURL) else {
-                        try await persistence.deleteScreenshots([item.registration.id])
+                        _ = try await persistence.discardMissingAssets([item.registration.id])
                         continue
                     }
                     let byteCount = try await fileStorage.fileSize(item.registration.spoolURL)
@@ -207,7 +210,7 @@ extension StorageCoordinator {
         for item in items {
             if await fileStorage.fileExists(item.manifest.finalURL) { continue }
             if await fileStorage.fileExists(item.manifest.partialURL) {
-                _ = try await fileStorage.removeFiles([item.manifest.partialURL])
+                _ = try await fileStorage.removeFilesStrict([item.manifest.partialURL])
             }
         }
     }

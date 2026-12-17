@@ -11,11 +11,11 @@ nonisolated extension GRDBPersistenceStore {
         try await database.pool.write { db in
             try Self.requireSessionAndWindow(sessionID: manifest.sessionID, windowID: manifest.windowID, db: db)
             guard let session = try Row.fetchOne(
-                db,
-                sql: "SELECT bundle_identifier, process_identifier FROM sessions WHERE id = ?",
-                arguments: [manifest.sessionID.databaseID]
-            ), session["bundle_identifier"] as String == manifest.handle.bundleIdentifier,
-            session["process_identifier"] as Int64 == Int64(manifest.handle.processIdentifier)
+                      db,
+                      sql: "SELECT bundle_identifier, process_identifier FROM sessions WHERE id = ?",
+                      arguments: [manifest.sessionID.databaseID]
+                  ), session["bundle_identifier"] as String == manifest.handle.bundleIdentifier,
+                  session["process_identifier"] as Int64 == Int64(manifest.handle.processIdentifier)
             else { throw PersistenceStoreError.invalidSegmentManifest(manifest.jobID) }
             let frameIDs = manifest.frames.map(\.frameID.databaseID)
             let placeholders = Self.placeholders(frameIDs.count)
@@ -344,17 +344,19 @@ nonisolated extension GRDBPersistenceStore {
 
     func pendingSegmentCleanups() async throws -> [SegmentCleanupManifest] {
         try await database.pool.read { db in
-            let jobIDs = try String.fetchAll(
+            let jobs = try Row.fetchAll(
                 db,
                 sql: """
-                SELECT j.id FROM segment_jobs j
+                SELECT j.id, a.path, a.byte_count FROM segment_jobs j
                 JOIN sessions s ON s.id = j.session_id
+                JOIN media_assets a ON a.id = j.asset_id
                 WHERE s.state <> 'tombstoned' AND j.state = 'committed'
                   AND j.cleanup_completed_at IS NULL
                 ORDER BY j.committed_at, j.id
                 """
             )
-            return try jobIDs.compactMap { jobID in
+            return try jobs.compactMap { job in
+                let jobID: String = job["id"]
                 guard let id = UUID(uuidString: jobID) else { return nil }
                 let paths = try String.fetchAll(
                     db,
@@ -365,7 +367,12 @@ nonisolated extension GRDBPersistenceStore {
                     """,
                     arguments: [jobID]
                 )
-                return SegmentCleanupManifest(jobID: id, spoolURLs: paths.map { URL(filePath: $0) })
+                return SegmentCleanupManifest(
+                    jobID: id,
+                    finalURL: URL(filePath: job["path"] as String, directoryHint: .notDirectory),
+                    verifiedBytes: job["byte_count"],
+                    spoolURLs: paths.map { URL(filePath: $0, directoryHint: .notDirectory) }
+                )
             }
         }
     }

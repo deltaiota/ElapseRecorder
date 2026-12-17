@@ -69,7 +69,11 @@ struct AppSidebarColumn: View {
             }
             Button("Cancel", role: .cancel) { appPendingDeletion = nil }
         } message: { app in
-            Text("This permanently deletes every session and screenshot captured for \(app.displayName).")
+            if whitelistedBundleIdentifiers.contains(app.id) {
+                Text("This removes \(app.displayName) from the whitelist and permanently deletes all its sessions and screenshots.")
+            } else {
+                Text("This permanently deletes every session and screenshot captured for \(app.displayName).")
+            }
         }
     }
 
@@ -86,6 +90,7 @@ struct AppSidebarColumn: View {
                 whitelistConfig: context.whitelistConfig,
                 isRunning: context.isRunning,
                 isCapturing: context.isCapturing,
+                isPaused: captureConfiguration.pausedBundleIdentifiers.contains(context.app.id),
                 unavailableReason: context.unavailableReason
             ),
             actions: .init(
@@ -107,11 +112,13 @@ struct AppSidebarColumn: View {
             } label: {
                 Label("Delete All Captures", systemSymbol: .trash)
             }
+            .disabled(store.isExporting || store.storageOperation != nil)
 
             if let action = context.command {
                 Button(action.title, systemSymbol: action.systemSymbol) {
                     actions.perform(action, for: context.app)
                 }
+                .disabled(action == .startCapture && !context.isRunning)
                 .tint(action.tint)
 
                 Button("Remove \(context.app.displayName) from Whitelist", systemSymbol: .minusCircle) {
@@ -130,6 +137,7 @@ struct AppSidebarColumn: View {
                 Button(action.title, systemSymbol: action.systemSymbol) {
                     actions.perform(action, for: context.app)
                 }
+                .disabled(action == .startCapture && !context.isRunning)
 
                 Button("Remove \(context.app.displayName) from Whitelist", systemSymbol: .minusCircle) {
                     actions.removeFromWhitelist(context.app)
@@ -147,6 +155,7 @@ struct AppSidebarColumn: View {
             } label: {
                 Label("Delete All Captures", systemSymbol: .trash)
             }
+            .disabled(store.isExporting || store.storageOperation != nil)
         }
     }
 
@@ -158,7 +167,7 @@ struct AppSidebarColumn: View {
             app: app,
             whitelistConfig: whitelistConfig,
             isRunning: captureConfiguration.runningApplicationBundleIdentifiers.contains(app.bundleIdentifier),
-            isCapturing: captureConfiguration.activeCaptureBundleIdentifiers.contains(app.bundleIdentifier),
+            isCapturing: captureConfiguration.hasSession(for: app.bundleIdentifier),
             unavailableReason: captureConfiguration.unavailableReasonsByBundleIdentifier[app.bundleIdentifier]
         )
     }

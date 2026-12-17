@@ -11,7 +11,6 @@ struct DetailPaneView: View {
     @Bindable var store: StoreOf<ViewerFeature>
 
     @Default(.screenshotGridItemSize) private var gridItemSize
-    @State private var jumpToLatestTrigger = 0
 
     var body: some View {
         Group {
@@ -61,7 +60,6 @@ struct DetailPaneView: View {
     }
 
     /// Timeline graph or a window's grid, under a persistent breadcrumb.
-    @ViewBuilder
     private func sessionDetail() -> some View {
         VStack(spacing: 0) {
             breadcrumbHeader()
@@ -79,7 +77,6 @@ struct DetailPaneView: View {
         }
     }
 
-    @ViewBuilder
     private func breadcrumbHeader() -> some View {
         HStack(spacing: 8) {
             if store.isShowingTimelineGraph {
@@ -105,7 +102,6 @@ struct DetailPaneView: View {
         .background(.bar)
     }
 
-    @ViewBuilder
     private func windowPicker() -> some View {
         Menu {
             ForEach(store.windows) { window in
@@ -160,13 +156,13 @@ struct DetailPaneView: View {
         }
     }
 
-    @ViewBuilder
     private func grid(entries: [CaptureTimelineEntry]) -> some View {
         ScreenshotGrid(
             entries: entries,
             selectedIDs: $store.selectedScreenshotIDs.sending(\.screenshotSelectionChanged),
             itemSize: gridItemSize.value,
-            jumpToLatestTrigger: jumpToLatestTrigger,
+            jumpToLatestTrigger: store.jumpToLatestTrigger,
+            loadsEarlierFrames: store.nextFramePage?.backwards == true,
             isQuickLookOpen: store.quickLookURL != nil,
             openQuickLook: { store.send(.quickLookRequested($0)) },
             revealScreenshot: { store.send(.revealScreenshotInFinder($0)) },
@@ -174,12 +170,11 @@ struct DetailPaneView: View {
         )
     }
 
-    @ViewBuilder
     private func bottomBar() -> some View {
         ScreenshotGridBottomBar(
             gridItemSize: $gridItemSize,
-            onJumpToLatest: { jumpToLatestTrigger += 1 },
-            isExportDisabled: exportSelection == nil || store.isExporting,
+            onJumpToLatest: { store.send(.jumpToLatestRequested) },
+            isExportDisabled: exportSelection == nil || store.isExporting || store.storageOperation != nil,
             averageInterval: store.averageScreenshotInterval,
             onExport: {
                 guard let selection = exportSelection else { return }
@@ -203,29 +198,19 @@ struct DetailPaneView: View {
     /// the on-disk gallery, so fall back to previewing just that file (guards against an
     /// out-of-range crash when the selection isn't among the gallery URLs).
     private var quickLookItems: [URL] {
-        guard let current = store.quickLookURL else { return currentScreenshotURLs }
-        return currentScreenshotURLs.contains(current) ? currentScreenshotURLs : [current]
+        guard let current = store.quickLookURL else { return [] }
+        let items = currentScreenshotURLs
+        return items.contains(current) ? items : [current]
     }
 
-    /// A multi-selection exports exactly the visible selected ids in chronological order.
-    /// Otherwise export and cadence retain the complete immutable query, not its loaded page.
+    /// The reducer freezes an explicit selection in chronological order before paging changes.
     private var exportSelection: FrameSelection? {
-        let selected = store.selectedScreenshotIDs
-        if selected.count >= 2 {
-            let orderedIDs = currentEntries.compactMap { entry -> UUID? in
-                guard case let .screenshot(record) = entry, selected.contains(record.id) else { return nil }
-                return record.id
-            }
-            if orderedIDs.count >= 2 {
-                return .ids(orderedIDs)
-            }
+        if store.selectedScreenshotIDs.count >= 2 {
+            guard case let .ids(ids) = store.cadenceSelection, ids.count == store.selectedScreenshotIDs.count else { return nil }
+            return .ids(ids)
         }
         guard store.frameTotalCount > 0, let query = store.frameQuery else { return nil }
         return .query(query)
-    }
-
-    private var currentEntries: [CaptureTimelineEntry] {
-        store.isShowingFlatGallery ? store.flatTimelineEntries : store.windowTimelineEntries
     }
 }
 

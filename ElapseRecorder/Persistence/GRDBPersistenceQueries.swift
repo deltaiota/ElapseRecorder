@@ -117,29 +117,43 @@ nonisolated extension GRDBPersistenceStore {
         }
     }
 
-    func framePage(query: FrameQuery, after: FrameCursor?, limit: Int) async throws -> FramePage {
-        guard limit > 0 else { return try FramePage(frames: [], nextCursor: nil, totalCount: await frameCount(query: query)) }
+    func framePage(query: FrameQuery, position: FramePagePosition, limit: Int) async throws -> FramePage {
+        guard limit > 0 else { return .empty }
         return try await database.pool.read { db in
-            let descriptor = Self.frameDescriptor(query, after: after)
-            let totalCount = try Self.frameCount(query: query, db: db)
+            let descriptor = Self.frameDescriptor(query, position: position)
+            let direction = position.backwards ? "DESC" : "ASC"
             let rows = try Row.fetchAll(
                 db,
-                sql: Self.frameSelectSQL + " WHERE " + descriptor.whereSQL + " ORDER BY f.captured_at, f.id LIMIT ?",
+                sql: Self.frameSelectSQL + " WHERE \(descriptor.whereSQL) ORDER BY f.captured_at \(direction), f.id \(direction) LIMIT ?",
                 arguments: descriptor.arguments + StatementArguments([limit + 1])
             )
-            let mapped = rows.compactMap(Self.screenshotRecord)
-            let frames = Array(mapped.prefix(limit))
-            return FramePage(
-                frames: frames,
-                nextCursor: mapped.count > limit ? frames.last.map(FrameCursor.init(frame:)) : nil,
-                totalCount: totalCount
+            var frames = rows.prefix(limit).compactMap(Self.screenshotRecord)
+            let cursor = rows.count > limit ? frames.last.map(FrameCursor.init(frame:)) : nil
+            if position.backwards { frames.reverse() }
+            guard position.cursor == nil, query.through == nil else {
+                return FramePage(frames: frames, nextCursor: cursor)
+            }
+            guard cursor != nil else {
+                return FramePage(frames: frames, nextCursor: nil, totalCount: frames.count, averageInterval: ScreenshotInterval.average(records: frames))
+            }
+            // Within each window, the sum of consecutive intervals is the last timestamp minus
+            // the first. Count the entire scope without decoding every historical frame or URL.
+            let stats = try Row.fetchOne(db, sql: """
+            SELECT SUM(samples) AS total, SUM(span) / NULLIF(SUM(samples - 1), 0) AS cadence
+            FROM (
+                SELECT COUNT(*) AS samples, MAX(f.captured_at) - MIN(f.captured_at) AS span
+                FROM frames f JOIN sessions s ON s.id = f.session_id AND s.state <> 'tombstoned'
+                JOIN media_assets a ON a.id = f.asset_id AND a.state = 'ready'
+                WHERE \(descriptor.whereSQL) GROUP BY f.window_id
             )
+            """, arguments: descriptor.arguments)
+            return FramePage(frames: frames, nextCursor: cursor, totalCount: stats?["total"], averageInterval: stats?["cadence"])
         }
     }
 
     func frameQuerySnapshot(_ query: FrameQuery) async throws -> FrameQuerySnapshot {
         try await database.pool.read { db in
-            let descriptor = Self.frameDescriptor(query, after: nil)
+            let descriptor = Self.frameDescriptor(query)
             let count = try Self.frameCount(query: query, db: db)
             guard count > 0,
                   let row = try Row.fetchOne(
@@ -158,7 +172,7 @@ nonisolated extension GRDBPersistenceStore {
                 return FrameQuerySnapshot(selection: .ids([]), count: 0)
             }
             let terminal = FrameCursor(capturedAt: Date(databaseTime: row["captured_at"]), id: id)
-            let frozen = FrameQuery(scope: query.scope, capturedAt: query.capturedAt, through: terminal)
+            let frozen = FrameQuery(scope: query.scope, capturedAt: query.capturedAt, includesEnd: query.includesEnd, through: terminal)
             return FrameQuerySnapshot(selection: .query(frozen), count: count)
         }
     }
@@ -232,7 +246,8 @@ nonisolated extension GRDBPersistenceStore {
                     arguments: [windowID.databaseID]
                 ).compactMap(Self.titleObservation)
                 let bornAt = Date(databaseTime: row["first_seen_at"])
-                let diedAt = max(bornAt, Date(databaseTime: row["last_seen_at"]))
+                // Window discovery precedes acquisition; the last completed frame can be later.
+                let diedAt = max(bornAt, Date(databaseTime: row["last_seen_at"]), screenshotTimes.last ?? bornAt)
                 return WindowLane(
                     windowID: windowID,
                     displayNumber: row["display_number"],

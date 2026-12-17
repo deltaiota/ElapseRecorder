@@ -11,52 +11,55 @@ extension ViewerFeature {
         let fileReveal = fileReveal
         let thumbnail = thumbnail
         let perceptualHash = perceptualHash
+        let maintenance = maintenance
 
         return .run { send in
-            do {
-                let rawSource = try await source()
-                guard rawSource.count > 0 else {
-                    await send(.exportCancelled)
-                    return
-                }
-                let hashes = try await ExportFrameStreams.storedHashes(in: rawSource)
-                guard let selection = await panel.present(suggestedName, hashes) else {
-                    await send(.exportCancelled)
-                    return
-                }
-                let selectedSource = try await ExportFrameStreams.filtered(
-                    source: rawSource,
-                    options: selection.options
-                ) { frame in
-                    let image = try await thumbnail.thumbnail(frame.frameSource, 64)
-                    return perceptualHash.hash(CapturedImage(cgImage: image))
-                }
-                guard selectedSource.count > 0 else {
-                    await send(.exportCancelled)
-                    return
-                }
+            await maintenance.withExportAccess {
+                do {
+                    let rawSource = try await source()
+                    guard rawSource.count > 0 else {
+                        await send(.exportCancelled)
+                        return
+                    }
+                    let hashes = try await ExportFrameStreams.storedHashes(in: rawSource)
+                    guard let selection = await panel.present(suggestedName, hashes) else {
+                        await send(.exportCancelled)
+                        return
+                    }
+                    let selectedSource = try await ExportFrameStreams.filtered(
+                        source: rawSource,
+                        options: selection.options
+                    ) { frame in
+                        let image = try await thumbnail.thumbnail(frame.frameSource, 64)
+                        return perceptualHash.hash(CapturedImage(cgImage: image))
+                    }
+                    guard selectedSource.count > 0 else {
+                        await send(.exportCancelled)
+                        return
+                    }
 
-                let request = TimelapseExportRequest(
-                    source: selectedSource,
-                    destinationURL: selection.destinationURL,
-                    codec: selection.options.codec,
-                    container: selection.options.container,
-                    framesPerSecond: selection.options.framesPerSecond,
-                    interpolationFrames: selection.options.interpolationFrames,
-                    maxOutputDimension: selection.options.maxOutputDimension,
-                    timestampOverlay: selection.options.timestampOverlay
-                )
-                await send(.exportStarted(options: selection.options, totalFrames: request.outputFrameCount))
-                for try await progress in exporter.export(request) {
-                    await send(.exportProgressed(progress))
+                    let request = TimelapseExportRequest(
+                        source: selectedSource,
+                        destinationURL: selection.destinationURL,
+                        codec: selection.options.codec,
+                        container: selection.options.container,
+                        framesPerSecond: selection.options.framesPerSecond,
+                        interpolationFrames: selection.options.interpolationFrames,
+                        maxOutputDimension: selection.options.maxOutputDimension,
+                        timestampOverlay: selection.options.timestampOverlay
+                    )
+                    await send(.exportStarted(options: selection.options, totalFrames: request.outputFrameCount))
+                    for try await progress in exporter.export(request) {
+                        await send(.exportProgressed(progress))
+                    }
+                    try Task.checkCancellation()
+                    await send(.exportCompleted(selection.destinationURL))
+                    await fileReveal.reveal(selection.destinationURL)
+                } catch is CancellationError {
+                    await send(.exportCancelled)
+                } catch {
+                    await send(.exportFailed(error.localizedDescription))
                 }
-                try Task.checkCancellation()
-                await send(.exportCompleted(selection.destinationURL))
-                await fileReveal.reveal(selection.destinationURL)
-            } catch is CancellationError {
-                await send(.exportCancelled)
-            } catch {
-                await send(.exportFailed(error.localizedDescription))
             }
         }
         .cancellable(id: CancelID.export)
@@ -66,21 +69,11 @@ extension ViewerFeature {
         var effects: [Effect<Action>] = [loadApps()]
 
         if let bundleIdentifier = state.selectedBundleIdentifier {
-            effects.append(loadSessions(bundleIdentifier: bundleIdentifier))
-
+            // Retention or bulk deletion may have just removed the selected session. Reload
+            // its children only after the session list confirms that it still exists.
+            effects.append(loadSessions(bundleIdentifier: bundleIdentifier, refreshing: state.selectedSessionID))
             if state.isShowingFlatGallery, let query = state.frameQuery {
-                effects.append(loadFramePage(query: query, after: nil, appending: false))
-                effects.append(loadCadence(selection: .query(query)))
-            }
-        }
-
-        if let sessionID = state.selectedSessionID {
-            effects.append(loadWindows(sessionID: sessionID))
-            effects.append(loadTimelineGraph(sessionID: sessionID))
-
-            if state.selectedWindowID != nil, let query = state.frameQuery {
-                effects.append(loadFramePage(query: query, after: nil, appending: false))
-                effects.append(loadCadence(selection: .query(query)))
+                effects.append(loadFramePage(query: query, position: .first))
             }
         }
 
@@ -166,34 +159,31 @@ extension ViewerFeature {
         return beginFrameQuery(
             .init(
                 scope: .window(sessionID: sessionID, windowID: windowID),
-                capturedAt: segment.startedAt ... segment.endedAt
+                capturedAt: segment.startedAt ... segment.endedAt,
+                includesEnd: segment.includesEnd
             ),
             state: &state
         )
     }
 
     func beginFrameQuery(_ query: FrameQuery, state: inout State) -> Effect<Action> {
+        state.clearFramePage()
         state.frameQuery = query
-        state.nextFrameCursor = nil
-        state.frameTotalCount = 0
-        state.averageScreenshotInterval = nil
         state.cadenceSelection = .query(query)
-        state.isLoadingMoreFrames = false
-        return .merge(
-            loadFramePage(query: query, after: nil, appending: false),
-            loadCadence(selection: .query(query))
-        )
+        return loadFramePage(query: query, position: .first)
     }
 
     func deleteSession(
         _ session: CaptureSessionSummary,
         state: inout State
     ) -> Effect<Action> {
+        guard state.storageOperation == nil, !state.isExporting else { return .none }
         guard session.endedAt != nil else {
-            state.errorMessage = "Stop capture before deleting an active session."
+            state.errorMessage = String(localized: "Stop capture before deleting an active session.")
             return .none
         }
 
+        state.storageOperation = .deletingSession
         state.isLoading = true
         let maintenance = maintenance
         let environment = maintenanceEnvironment
@@ -202,7 +192,7 @@ extension ViewerFeature {
                 _ = try await maintenance.deleteSessions([session.id], environment)
                 await send(.sessionDeleted(session.id))
             } catch {
-                await send(.loadingFailed(error.localizedDescription))
+                await send(.storageOperationFailed(error.localizedDescription))
             }
         }
     }
@@ -269,19 +259,16 @@ extension ViewerFeature {
         )
     }
 
-    func loadFramePage(
-        query: FrameQuery,
-        after cursor: FrameCursor?,
-        appending: Bool
-    ) -> Effect<Action> {
+    func loadFramePage(query: FrameQuery, position: FramePagePosition) -> Effect<Action> {
         .run { send in
             do {
-                let page = try await persistence.framePage(query, cursor, 240)
-                await send(.framePageLoaded(query: query, page: page, appending: appending))
+                let page = try await persistence.framePage(query, position, 240)
+                await send(.framePageLoaded(query: query, page: page, position: position))
             } catch {
-                await send(.loadingFailed(error.localizedDescription))
+                await send(.framePageFailed(query: query, message: error.localizedDescription))
             }
         }
+        .cancellable(id: CancelID.page, cancelInFlight: true)
     }
 
     func loadCadence(selection: FrameSelection) -> Effect<Action> {
@@ -294,6 +281,7 @@ extension ViewerFeature {
                 await send(.loadingFailed(error.localizedDescription))
             }
         }
+        .cancellable(id: CancelID.cadence, cancelInFlight: true)
     }
 
     func loadApps() -> Effect<Action> {
@@ -305,28 +293,31 @@ extension ViewerFeature {
                 await send(.loadingFailed(error.localizedDescription))
             }
         }
+        .cancellable(id: CancelID.apps, cancelInFlight: true)
     }
 
-    func loadSessions(bundleIdentifier: String) -> Effect<Action> {
+    func loadSessions(bundleIdentifier: String, refreshing: UUID? = nil) -> Effect<Action> {
         .run { send in
             do {
                 let sessions = try await persistence.sessions(bundleIdentifier)
-                await send(.sessionsLoaded(sessions))
+                await send(.sessionsLoaded(bundleIdentifier: bundleIdentifier, sessions: sessions, refreshing: refreshing))
             } catch {
                 await send(.loadingFailed(error.localizedDescription))
             }
         }
+        .cancellable(id: CancelID.sessions, cancelInFlight: true)
     }
 
     func loadWindows(sessionID: UUID) -> Effect<Action> {
         .run { send in
             do {
                 let windows = try await persistence.windows(sessionID)
-                await send(.windowsLoaded(windows))
+                await send(.windowsLoaded(sessionID: sessionID, windows: windows))
             } catch {
                 await send(.loadingFailed(error.localizedDescription))
             }
         }
+        .cancellable(id: CancelID.windows, cancelInFlight: true)
     }
 
     func loadTimelineGraph(sessionID: UUID) -> Effect<Action> {
@@ -338,5 +329,6 @@ extension ViewerFeature {
                 await send(.loadingFailed(error.localizedDescription))
             }
         }
+        .cancellable(id: CancelID.timeline, cancelInFlight: true)
     }
 }

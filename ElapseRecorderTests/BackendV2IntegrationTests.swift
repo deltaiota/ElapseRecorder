@@ -117,6 +117,27 @@ final class BackendV2IntegrationTests: XCTestCase {
         let image = try await FrameReader.shared.image(for: record.frameSource)
         XCTAssertEqual(image.width, 320)
         XCTAssertEqual(image.height, 200)
+
+        let time = FramePresentationTime(value: 0, timescale: 30)
+        let movie = try XCTUnwrap(record.videoURL)
+        var preview: QuickLookImage? = try await VideoFrameExtractorClient.liveValue.temporaryImageFileAtTime(movie, time)
+        let previewURL = try XCTUnwrap(preview?.url)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: previewURL.path))
+        preview = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: previewURL.path))
+
+        // Simulate a migrated record without dimensions whose original image has been removed.
+        var exportFrame = ExportFrame(record: record)
+        exportFrame.pixelWidth = 0
+        exportFrame.pixelHeight = 0
+        let result = harness.root.appending(path: "relocated.mp4")
+        let request = TimelapseExportRequest(frames: [exportFrame], destinationURL: result, codec: .h264,
+                                             container: .mp4, framesPerSecond: 12, interpolationFrames: 0)
+        try await TimelapseEncoder.encode(request) { _ in }
+        let exported = try await FrameReader.shared.image(for: .videoFrame(video: result, presentationTime: time))
+        XCTAssertEqual(exported.width, 320)
+        XCTAssertEqual(exported.height, 200)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: movie.path))
     }
 
     private struct Harness {

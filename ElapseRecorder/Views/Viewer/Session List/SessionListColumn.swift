@@ -20,13 +20,6 @@ struct SessionListColumn: View {
     var body: some View {
         List(selection: $store.sessionListSelection.sending(\.sessionListSelectionChanged)) {
             if isAppSelected {
-                if let errorMessage = store.errorMessage {
-                    Label(errorMessage, systemSymbol: .exclamationmarkTriangle)
-                        .foregroundStyle(.orange)
-                        .font(.caption)
-                        .help(errorMessage)
-                }
-
                 Label("All Screenshots", systemSymbol: .photoStack)
                     .tag(ViewerFeature.State.SessionListSelection.flat)
                     .listRowSeparator(.hidden)
@@ -122,6 +115,7 @@ struct SessionListColumn: View {
                         Label(TK.Action.delete, systemSymbol: .trash)
                     }
                     .tint(.red)
+                    .disabled(store.isExporting || store.storageOperation != nil)
                 }
                 .contextMenu {
                     Button(role: .destructive) {
@@ -129,6 +123,7 @@ struct SessionListColumn: View {
                     } label: {
                         Label("Delete Session", systemSymbol: .trash)
                     }
+                    .disabled(store.isExporting || store.storageOperation != nil)
                 }
         }
     }

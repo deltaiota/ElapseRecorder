@@ -14,11 +14,6 @@ extension ViewerFeature {
 
             case let .appsLoaded(apps):
                 state.apps = apps
-                if let selectedBundleIdentifier = state.selectedBundleIdentifier,
-                   !apps.contains(where: { $0.bundleIdentifier == selectedBundleIdentifier })
-                {
-                    state.clearSelection()
-                }
                 state.isLoading = false
                 return .none
 
@@ -40,7 +35,8 @@ extension ViewerFeature {
                 state.isLoading = true
                 return loadSessions(bundleIdentifier: bundleIdentifier)
 
-            case let .sessionsLoaded(sessions):
+            case let .sessionsLoaded(bundleIdentifier, sessions, refreshing):
+                guard state.selectedBundleIdentifier == bundleIdentifier else { return .none }
                 state.sessions = sessions
                 if let selectedSessionID = state.selectedSessionID,
                    !sessions.contains(where: { $0.id == selectedSessionID })
@@ -55,12 +51,16 @@ extension ViewerFeature {
                     state.clearFramePage()
                 }
                 state.isLoading = false
-                return .none
+                guard let refreshing, state.selectedSessionID == refreshing else { return .none }
+                var effects = [loadWindows(sessionID: refreshing), loadTimelineGraph(sessionID: refreshing)]
+                if let query = state.frameQuery { effects.append(loadFramePage(query: query, position: .first)) }
+                return .merge(effects)
 
             case let .sessionSelected(sessionID):
                 return selectSession(sessionID, state: &state)
 
-            case let .windowsLoaded(windows):
+            case let .windowsLoaded(sessionID, windows):
+                guard state.selectedSessionID == sessionID else { return .none }
                 state.windows = windows
                 if let selectedWindowID = state.selectedWindowID,
                    !windows.contains(where: { $0.id == selectedWindowID })
@@ -75,6 +75,7 @@ extension ViewerFeature {
                 return .none
 
             case let .sessionTimelineLoaded(timeline):
+                guard state.selectedSessionID == timeline.sessionID else { return .none }
                 state.sessionTimeline = timeline
                 state.isLoading = false
                 return .none
@@ -91,7 +92,7 @@ extension ViewerFeature {
                 return selectAllWindows(state: &state)
 
             case let .windowPickerSelectionChanged(selection):
-                guard selection != state.windowPickerSelection else { return .none }
+                guard selection != state.windowPickerSelection || state.selectedSegment != nil else { return .none }
 
                 switch selection {
                 case .all:
@@ -133,35 +134,33 @@ extension ViewerFeature {
                 state.isLoading = false
                 return .none
 
-            case let .framePageLoaded(query, page, appending):
+            case let .framePageLoaded(query, page, position):
+                guard state.frameQuery == query,
+                      position.cursor == nil || state.nextFramePage == position else { return .none }
+                state.apply(page, at: position)
+                return .none
+
+            case let .framePageFailed(query, message):
                 guard state.frameQuery == query else { return .none }
-                let entries = page.frames.map(CaptureTimelineEntry.screenshot)
-                if state.isShowingFlatGallery {
-                    if appending {
-                        State.appendUnique(entries, to: &state.flatTimelineEntries)
-                    } else {
-                        state.flatTimelineEntries = entries
-                    }
-                } else {
-                    if appending {
-                        State.appendUnique(entries, to: &state.windowTimelineEntries)
-                    } else {
-                        state.windowTimelineEntries = entries
-                    }
-                }
-                state.nextFrameCursor = page.nextCursor
-                state.frameTotalCount = page.totalCount
                 state.isLoadingMoreFrames = false
                 state.isLoading = false
+                state.errorMessage = message
                 return .none
 
             case .loadMoreFramesRequested:
-                guard let query = state.frameQuery,
-                      let cursor = state.nextFrameCursor,
-                      !state.isLoadingMoreFrames
-                else { return .none }
+                guard let query = state.frameQuery, let next = state.nextFramePage,
+                      !state.isLoadingMoreFrames else { return .none }
                 state.isLoadingMoreFrames = true
-                return loadFramePage(query: query, after: cursor, appending: true)
+                return loadFramePage(query: query, position: next)
+
+            case .jumpToLatestRequested:
+                guard let query = state.frameQuery else { return .none }
+                guard case .after = state.nextFramePage else {
+                    state.jumpToLatestTrigger &+= 1
+                    return .none
+                }
+                state.isLoadingMoreFrames = true
+                return loadFramePage(query: query, position: .latest)
 
             case let .cadenceLoaded(selection, average):
                 guard state.cadenceSelection == selection else { return .none }
@@ -173,37 +172,46 @@ extension ViewerFeature {
                     && (!state.sessions.contains { $0.id == record.sessionID }
                         || (state.selectedSessionID == record.sessionID
                             && !state.windows.contains { $0.id == record.windowID }))
-                state.recordCapturedScreenshot(record, bundleIdentifier: bundleIdentifier)
-                return requiresStructuralRefresh ? .send(.refresh) : .none
+                let updatedSummary = state.recordCapturedScreenshot(record, bundleIdentifier: bundleIdentifier)
+                if requiresStructuralRefresh { return .send(.refresh) }
+                // Empty sessions are hidden at open. The first committed frame makes a new app
+                // visible even if the library hasn't been opened yet.
+                return updatedSummary ? .none : loadApps()
 
             case let .captureUnavailableRecorded(record):
                 state.recordCaptureUnavailable(record)
                 return .none
 
             case let .segmentCommitted(handle, frameIDs):
+                guard state.selectedBundleIdentifier == handle.bundleIdentifier else { return .none }
+                let summaries = loadSessions(bundleIdentifier: handle.bundleIdentifier)
+                guard let query = state.frameQuery else { return summaries }
                 let affected = Set(frameIDs)
-                let visibleEntries = state.isShowingFlatGallery
-                    ? state.flatTimelineEntries
-                    : state.windowTimelineEntries
-                let hasAffectedVisibleFrame = visibleEntries.contains { entry in
-                    guard case let .screenshot(record) = entry else { return false }
-                    return affected.contains(record.id)
-                }
-                let queryMatches: Bool
-                if let scope = state.frameQuery?.scope {
-                    queryMatches = switch scope {
-                    case let .app(bundleIdentifier): bundleIdentifier == handle.bundleIdentifier
-                    case let .session(id): id == handle.sessionID
-                    case let .window(sessionID, _): sessionID == handle.sessionID
+                let visible = state.isShowingFlatGallery ? state.flatTimelineEntries : state.windowTimelineEntries
+                guard visible.contains(where: { affected.contains($0.id) }) else { return summaries }
+                // Only the media references changed. Replacing the whole grid with page one
+                // would lose the scroll position and widen an off-page selection on export.
+                return .merge(summaries, .run { send in
+                    do {
+                        let frames = try await persistence.framesByID(frameIDs)
+                        await send(.compactedFramesLoaded(query: query, frames: frames))
+                    } catch {
+                        await send(.loadingFailed(error.localizedDescription))
                     }
-                } else {
-                    queryMatches = false
-                }
-                // Segment commit atomically repoints records and may delete old spool URLs.
-                return hasAffectedVisibleFrame || queryMatches ? .send(.refresh) : .none
+                })
+
+            case let .compactedFramesLoaded(query, frames):
+                guard state.frameQuery == query else { return .none }
+                state.updateCompactedFrames(frames)
+                return .none
 
             case let .screenshotSelectionChanged(ids):
                 state.selectedScreenshotIDs = ids
+                guard ids.count >= 2 else {
+                    state.cadenceSelection = state.frameQuery.map(FrameSelection.query)
+                    state.averageScreenshotInterval = state.scopeAverageInterval
+                    return .cancel(id: CancelID.cadence)
+                }
                 let visible = state.isShowingFlatGallery
                     ? state.flatTimelineEntries
                     : state.windowTimelineEntries
@@ -211,12 +219,9 @@ extension ViewerFeature {
                     guard case let .screenshot(record) = entry, ids.contains(record.id) else { return nil }
                     return record.id
                 }
-                let selection = orderedIDs.count >= 2
-                    ? FrameSelection.ids(orderedIDs)
-                    : state.frameQuery.map(FrameSelection.query)
+                let selection = FrameSelection.ids(orderedIDs)
                 state.cadenceSelection = selection
                 state.averageScreenshotInterval = nil
-                guard let selection else { return .none }
                 return loadCadence(selection: selection)
 
             case let .quickLookURLChanged(url):
@@ -226,23 +231,38 @@ extension ViewerFeature {
                 // frame Quick Look is showing.
                 if let url, let id = state.screenshotID(forFileURL: url) {
                     state.selectedScreenshotIDs = [id]
+                    state.cadenceSelection = state.frameQuery.map(FrameSelection.query)
+                    state.averageScreenshotInterval = state.scopeAverageInterval
                 }
                 return .none
 
+            case let .previewReady(frameID, image):
+                guard state.selectedScreenshotIDs == [frameID], state.storageOperation == nil else { return .none }
+                state.quickLookURL = image.url
+                state.extractedPreview = image
+                return .none
+
             case let .quickLookRequested(record):
+                state.cadenceSelection = state.frameQuery.map(FrameSelection.query)
+                state.averageScreenshotInterval = state.scopeAverageInterval
                 switch record.frameSource {
                 case let .file(url):
                     state.quickLookURL = url
                     state.selectedScreenshotIDs = [record.id]
-                    return .none
+                    return .cancel(id: CancelID.preview)
                 case let .videoFrame(video, presentationTime):
                     // Quick Look needs a real file, so extract the exact persisted timestamp.
                     state.selectedScreenshotIDs = [record.id]
                     let extractor = videoFrameExtractor
                     return .run { send in
-                        guard let url = try? await extractor.temporaryImageFileAtTime(video, presentationTime) else { return }
-                        await send(.quickLookURLChanged(url))
+                        do {
+                            let image = try await extractor.temporaryImageFileAtTime(video, presentationTime)
+                            await send(.previewReady(frameID: record.id, image: image))
+                        } catch {
+                            await send(.loadingFailed(error.localizedDescription))
+                        }
                     }
+                    .cancellable(id: CancelID.preview, cancelInFlight: true)
                 }
 
             case let .revealScreenshotInFinder(record):
@@ -320,6 +340,7 @@ extension ViewerFeature {
                 return deleteSession(session, state: &state)
 
             case let .sessionDeleted(sessionID):
+                state.storageOperation = nil
                 if state.selectedSessionID == sessionID {
                     state.selectedSessionID = nil
                     state.selectedWindowID = nil
@@ -384,13 +405,24 @@ extension ViewerFeature {
                 return enforceRetention(policy)
 
             case let .bulkDeleteFinished(deletedCount), let .retentionEnforced(deletedCount):
+                let removingApp = state.storageOperation == .deletingApp
                 state.storageOperation = nil
-                state.storageFeedback = .sessionsRemoved(deletedCount)
-                return deletedCount > 0 ? .send(.refresh) : .none
+                state.storageFeedback = removingApp ? nil : .sessionsRemoved(deletedCount)
+                return removingApp || deletedCount > 0 ? .send(.refresh) : .none
 
             case let .storageOperationFailed(message):
+                let outsideSheet = state.storageOperation == .deletingApp || state.storageOperation == .deletingSession
                 state.storageOperation = nil
+                if outsideSheet {
+                    state.errorMessage = message
+                    state.isLoading = false
+                    return .send(.refresh)
+                }
                 state.storageFeedback = .failure(message)
+                return .none
+
+            case .errorDismissed:
+                state.errorMessage = nil
                 return .none
 
             case let .loadingFailed(message):

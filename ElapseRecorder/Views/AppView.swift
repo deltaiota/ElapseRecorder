@@ -43,7 +43,11 @@ struct AppView: View {
 
     private func screenRecordingStatus() -> some View {
         Button {
-            store.send(.requestCapturePermissionButtonTapped)
+            if store.captureEngine.permissionStatus == .denied {
+                isShowingRecordingPermissionHint = true
+            } else {
+                store.send(.requestCapturePermissionButtonTapped)
+            }
         } label: {
             HStack(spacing: -8) {
                 Image(systemSymbol: .recordCircle)
@@ -84,29 +88,20 @@ struct AppView: View {
             }
             .font(.headline)
 
-            Text("Screen Recording permission needs to be granted before capturing app windows.")
+            Text("Allow Elapse Recorder in Privacy & Security → Screen & System Audio Recording, then reopen the app if prompted.")
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
-            if store.captureEngine.permissionStatus == .denied {
-                Button {
+            HStack {
+                Button("Check Again") { store.send(.requestCapturePermissionButtonTapped) }
+                Spacer()
+                Button("Open System Settings…") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
                         NSWorkspace.shared.open(url)
                     }
-                } label: {
-                    Text("If granting permission failed, open System Settings > Privacy & Security > Screen & System Audio Recording (click to open), remove Elapse Recorder and add it back, then reopen the app.")
-                        .fixedSize(horizontal: false, vertical: true)
-                        .foregroundStyle(.red)
                 }
-                .buttonStyle(.plain)
-                .fixedSize(horizontal: false, vertical: true)
+                .buttonStyle(.borderedProminent)
             }
-
-            Button {
-                store.send(.requestCapturePermissionButtonTapped)
-            } label: {
-                Label("Grant Permission", systemSymbol: .checkmarkSealFill)
-            }
-            .controlSize(.large)
         }
         .padding(12)
         .frame(width: Self.recordingPermissionHintWidth, alignment: .leading)
@@ -285,7 +280,8 @@ struct AppView: View {
                 }
             ),
             runningApplicationBundleIdentifiers: Set(store.captureEngine.runningApplications.keys),
-            unavailableReasonsByBundleIdentifier: store.captureEngine.activeSessions.compactMapValues(\.captureUnavailableReason)
+            unavailableReasonsByBundleIdentifier: store.captureEngine.activeSessions.compactMapValues(\.captureUnavailableReason),
+            pausedBundleIdentifiers: Set(store.captureEngine.activeSessions.compactMap { $1.pauseReason == nil ? nil : $0 })
         )
     }
 

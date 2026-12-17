@@ -70,69 +70,29 @@ nonisolated extension GRDBPersistenceStore {
         }
     }
 
-    func deleteApp(_ bundleIdentifier: String) async throws {
-        try await database.pool.write { db in
-            try db.execute(sql: "DELETE FROM sessions WHERE bundle_identifier = ? AND state <> 'tombstoned'", arguments: [bundleIdentifier])
-        }
-    }
-
-    func deleteScreenshots(_ ids: [UUID]) async throws {
-        guard !ids.isEmpty else { return }
-        try await database.pool.write { db in
-            let placeholders = Self.placeholders(ids.count)
-            let arguments = StatementArguments(ids.map(\.databaseID))
-            let directAssetIDs = try String.fetchAll(
-                db,
-                sql: "SELECT id FROM media_assets WHERE id IN (\(placeholders))",
-                arguments: arguments
-            )
-            let frameAssetIDs = try String.fetchAll(
-                db,
-                sql: "SELECT DISTINCT asset_id FROM frames WHERE id IN (\(placeholders))",
-                arguments: arguments
-            )
-            let cancelledSegmentAssetIDs = try String.fetchAll(
-                db,
-                sql: """
-                SELECT DISTINCT j.asset_id FROM segment_jobs j
-                WHERE j.state <> 'committed' AND j.id IN (
-                    SELECT jf.job_id FROM segment_job_frames jf
-                    JOIN frames f ON f.id = jf.frame_id
-                    WHERE f.id IN (\(placeholders)) OR f.asset_id IN (\(placeholders))
-                )
-                """,
-                arguments: arguments + arguments
-            )
-            try db.execute(
-                sql: """
-                DELETE FROM segment_jobs
-                WHERE state <> 'committed' AND id IN (
-                    SELECT jf.job_id FROM segment_job_frames jf
-                    JOIN frames f ON f.id = jf.frame_id
-                    WHERE f.id IN (\(placeholders)) OR f.asset_id IN (\(placeholders))
-                )
-                """,
-                arguments: arguments + arguments
-            )
-            try db.execute(
-                sql: "DELETE FROM frames WHERE id IN (\(placeholders))",
-                arguments: arguments
-            )
-            if !directAssetIDs.isEmpty {
-                let directPlaceholders = Self.placeholders(directAssetIDs.count)
-                try db.execute(
-                    sql: "DELETE FROM frames WHERE asset_id IN (\(directPlaceholders))",
-                    arguments: StatementArguments(directAssetIDs)
-                )
+    func discardMissingAssets(_ assetIDs: [UUID]) async throws -> Set<UUID> {
+        guard !assetIDs.isEmpty else { return [] }
+        return try await database.pool.write { db in
+            var cancelled = Set<UUID>()
+            // A spool asset initially shares its frame's UUID. After compaction the frame points
+            // to a different asset, so only follow frames.asset_id, never match frames.id here.
+            for start in stride(from: 0, to: assetIDs.count, by: 500) {
+                let batch = assetIDs[start ..< min(start + 500, assetIDs.count)]
+                let ids = Self.placeholders(batch.count)
+                let values = StatementArguments(batch.map(\.databaseID))
+                let jobs = try Row.fetchAll(db, sql: """
+                SELECT DISTINCT j.id, j.asset_id FROM frames f
+                JOIN segment_job_frames jf ON jf.frame_id = f.id
+                JOIN segment_jobs j ON j.id = jf.job_id
+                WHERE f.asset_id IN (\(ids)) AND j.state <> 'committed'
+                """, arguments: values)
+                for job in jobs {
+                    if let id = UUID(uuidString: job["id"]) { cancelled.insert(id) }
+                    try db.execute(sql: "DELETE FROM media_assets WHERE id = ?", arguments: [job["asset_id"] as String])
+                }
+                try db.execute(sql: "DELETE FROM media_assets WHERE id IN (\(ids))", arguments: values)
             }
-            let affectedAssetIDs = Array(Set(directAssetIDs + frameAssetIDs + cancelledSegmentAssetIDs))
-            if !affectedAssetIDs.isEmpty {
-                let assetPlaceholders = Self.placeholders(affectedAssetIDs.count)
-                try db.execute(
-                    sql: "DELETE FROM media_assets WHERE id IN (\(assetPlaceholders)) AND NOT EXISTS (SELECT 1 FROM frames WHERE frames.asset_id = media_assets.id)",
-                    arguments: StatementArguments(affectedAssetIDs)
-                )
-            }
+            return cancelled
         }
     }
 
@@ -141,20 +101,17 @@ nonisolated extension GRDBPersistenceStore {
             try Row.fetchAll(
                 db,
                 sql: """
-                SELECT a.id, a.path, a.byte_count
+                SELECT a.id, a.path, a.byte_count,
+                       (s.state = 'closed' AND a.state = 'ready' AND
+                        EXISTS (SELECT 1 FROM frames f WHERE f.asset_id = a.id) AND
+                        NOT EXISTS (SELECT 1 FROM segment_jobs j WHERE j.asset_id = a.id
+                                    AND j.cleanup_completed_at IS NULL)) AS can_prune
                 FROM media_assets a JOIN sessions s ON s.id = a.session_id
-                WHERE s.state <> 'tombstoned' AND (
-                    (a.state = 'ready' AND EXISTS (SELECT 1 FROM frames f WHERE f.asset_id = a.id))
-                    OR (a.kind = 'spoolImage' AND a.state = 'ready'
-                        AND EXISTS (SELECT 1 FROM frames f WHERE f.spool_path = a.path))
-                    OR (a.kind = 'videoSegment' AND a.byte_count > 0
-                        AND EXISTS (SELECT 1 FROM segment_jobs j WHERE j.asset_id = a.id))
-                )
-                ORDER BY a.created_at, a.id
+                WHERE s.state <> 'tombstoned'
                 """
             ).compactMap { row in
                 guard let id = UUID(uuidString: row["id"]) else { return nil }
-                return ScreenshotFileReference(id: id, path: row["path"], sizeBytes: row["byte_count"])
+                return ScreenshotFileReference(id: id, path: row["path"], sizeBytes: row["byte_count"], canPrune: row["can_prune"])
             }
         }
     }
@@ -251,62 +208,37 @@ nonisolated extension GRDBPersistenceStore {
     func prepareSessionDeletion(_ sessionIDs: [UUID]) async throws -> StorageDeletionManifest? {
         guard !sessionIDs.isEmpty else { return nil }
         return try await database.pool.write { db -> StorageDeletionManifest? in
-            let placeholders = Self.placeholders(sessionIDs.count)
-            let rows = try Row.fetchAll(
-                db,
-                sql: """
-                SELECT id, bundle_identifier FROM sessions
-                WHERE state = 'closed' AND id IN (\(placeholders))
-                ORDER BY started_at, id
-                """,
-                arguments: StatementArguments(sessionIDs.map(\.databaseID))
-            )
-            let sessions: [StorageDeletionSession] = rows.compactMap { row in
-                guard let id = UUID(uuidString: row["id"]) else { return nil }
-                return StorageDeletionSession(id: id, bundleIdentifier: row["bundle_identifier"])
-            }
-            guard !sessions.isEmpty else { return nil }
-
-            let selectedIDs = sessions.map { $0.id.databaseID }
-            let selectedPlaceholders = Self.placeholders(selectedIDs.count)
-            let paths = try String.fetchAll(
-                db,
-                sql: """
-                SELECT path FROM media_assets WHERE session_id IN (\(selectedPlaceholders))
-                UNION
-                SELECT partial_path FROM segment_jobs WHERE session_id IN (\(selectedPlaceholders))
-                UNION
-                SELECT final_path FROM segment_jobs WHERE session_id IN (\(selectedPlaceholders))
-                ORDER BY 1
-                """,
-                arguments: StatementArguments(selectedIDs + selectedIDs + selectedIDs)
-            )
-            let tombstoneID = UUID()
+            let tombstoneID = UUID().databaseID
             try db.execute(
                 sql: "INSERT INTO storage_deletion_tombstones (id, created_at) VALUES (?, ?)",
-                arguments: [tombstoneID.databaseID, Date().databaseTime]
+                arguments: [tombstoneID, Date().databaseTime]
             )
-            for session in sessions {
-                try db.execute(
-                    sql: "INSERT INTO storage_deletion_sessions (tombstone_id, session_id) VALUES (?, ?)",
-                    arguments: [tombstoneID.databaseID, session.id.databaseID]
-                )
+            for start in stride(from: 0, to: sessionIDs.count, by: 500) {
+                let batch = sessionIDs[start ..< min(start + 500, sessionIDs.count)]
+                try db.execute(sql: """
+                INSERT OR IGNORE INTO storage_deletion_sessions (tombstone_id, session_id)
+                SELECT ?, id FROM sessions WHERE state = 'closed' AND id IN (\(Self.placeholders(batch.count)))
+                """, arguments: [tombstoneID] + StatementArguments(batch.map(\.databaseID)))
             }
-            for path in paths {
-                try db.execute(
-                    sql: "INSERT INTO storage_deletion_files (tombstone_id, path) VALUES (?, ?)",
-                    arguments: [tombstoneID.databaseID, path]
-                )
+            try db.execute(sql: """
+            UPDATE sessions SET state = 'tombstoned'
+            WHERE id IN (SELECT session_id FROM storage_deletion_sessions WHERE tombstone_id = ?)
+            """, arguments: [tombstoneID])
+            guard db.changesCount > 0 else {
+                try db.execute(sql: "DELETE FROM storage_deletion_tombstones WHERE id = ?", arguments: [tombstoneID])
+                return nil
             }
-            try db.execute(
-                sql: "UPDATE sessions SET state = 'tombstoned' WHERE id IN (\(selectedPlaceholders)) AND state = 'closed'",
-                arguments: StatementArguments(selectedIDs)
-            )
-            return StorageDeletionManifest(
-                id: tombstoneID,
-                sessions: sessions,
-                fileURLs: paths.map { URL(filePath: $0) }
-            )
+            // Record the exact assets across all past capture locations. A segment's final path
+            // is already in media_assets; its in-progress path belongs to the job.
+            try db.execute(sql: """
+            INSERT OR IGNORE INTO storage_deletion_files (tombstone_id, path)
+            SELECT d.tombstone_id, a.path FROM storage_deletion_sessions d
+            JOIN media_assets a ON a.session_id = d.session_id WHERE d.tombstone_id = ?
+            UNION ALL
+            SELECT d.tombstone_id, j.partial_path FROM storage_deletion_sessions d
+            JOIN segment_jobs j ON j.session_id = d.session_id WHERE d.tombstone_id = ?
+            """, arguments: [tombstoneID, tombstoneID])
+            return try Self.deletionManifest(id: tombstoneID, db: db)
         }
     }
 
@@ -322,17 +254,10 @@ nonisolated extension GRDBPersistenceStore {
 
     func finalizeSessionDeletion(_ tombstoneID: UUID) async throws {
         try await database.pool.write { db in
-            let sessionIDs = try String.fetchAll(
-                db,
-                sql: "SELECT session_id FROM storage_deletion_sessions WHERE tombstone_id = ? ORDER BY session_id",
-                arguments: [tombstoneID.databaseID]
-            )
-            if !sessionIDs.isEmpty {
-                try db.execute(
-                    sql: "DELETE FROM sessions WHERE state = 'tombstoned' AND id IN (\(Self.placeholders(sessionIDs.count)))",
-                    arguments: StatementArguments(sessionIDs)
-                )
-            }
+            try db.execute(sql: """
+            DELETE FROM sessions WHERE state = 'tombstoned'
+              AND id IN (SELECT session_id FROM storage_deletion_sessions WHERE tombstone_id = ?)
+            """, arguments: [tombstoneID.databaseID])
             try db.execute(
                 sql: "DELETE FROM storage_deletion_tombstones WHERE id = ?",
                 arguments: [tombstoneID.databaseID]

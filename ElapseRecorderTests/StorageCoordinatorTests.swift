@@ -97,6 +97,35 @@ final class StorageCoordinatorTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: stored.spoolURL.path))
     }
 
+    func testCleanupKeepsOriginalsUntilTheEntireVerifiedMovieIsAvailable() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = StorageRepositoryDouble()
+        let storage = makeClient(directory: directory, repository: repository, configuration: Self.configuration(maximumFrames: 1))
+        var events = await storage.events().makeAsyncIterator()
+        _ = await storage.enqueue(envelope(id: UUID(), sessionID: UUID()))
+        let frame = try await nextCommittedFrame(&events)
+        let movie = try await nextCommittedSegment(&events)
+        let original = try Data(contentsOf: movie)
+        try FileManager.default.removeItem(at: movie)
+        await storage.recover()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: frame.spoolURL.path))
+        try original.prefix(1).write(to: movie)
+        await storage.recover()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: frame.spoolURL.path))
+        let other = directory.appending(path: "other.mov")
+        try original.write(to: other)
+        try FileManager.default.removeItem(at: movie)
+        try FileManager.default.createSymbolicLink(at: movie, withDestinationURL: other)
+        await storage.recover()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: frame.spoolURL.path))
+        try FileManager.default.removeItem(at: movie)
+        try original.write(to: movie)
+        await storage.recover()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: frame.spoolURL.path))
+        XCTAssertEqual(try Data(contentsOf: movie), original)
+    }
+
     func testThresholdAutomaticallyPublishesVideoWithoutManualCompaction() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -389,11 +418,9 @@ final class StorageCoordinatorTests: XCTestCase {
         let resumed = expectation(description: "Storage resumes after the coalesced probe")
         let events = await client.events()
         let observer = Task {
-            for await event in events {
-                if event == .storageResumed {
-                    resumed.fulfill()
-                    return
-                }
+            for await event in events where event == .storageResumed {
+                resumed.fulfill()
+                return
             }
         }
         defer { observer.cancel() }
@@ -403,7 +430,7 @@ final class StorageCoordinatorTests: XCTestCase {
         _ = await client.enqueue(envelope(id: UUID(), sessionID: UUID()))
         try await waitUntil { await encodingProbe.callCount == 2 }
 
-        try await Task.sleep(for: .milliseconds(1_500))
+        try await Task.sleep(for: .milliseconds(1500))
         let blockedCallCount = await healthProbe.callCount
         let blockedMaximum = await healthProbe.maximumConcurrentCount
         XCTAssertEqual(blockedCallCount, 1)
@@ -812,7 +839,7 @@ private actor StorageRepositoryDouble {
     private var leases: [UUID: UUID] = [:]
     private var committedJobIDs = Set<UUID>()
     private var published = Set<UUID>()
-    private var pendingCleanupJobs: [UUID: [URL]] = [:]
+    private var pendingCleanupJobs: [UUID: SegmentCleanupManifest] = [:]
     private var committed: [SegmentJobCommit] = []
     private var failedJobs = Set<UUID>()
     private let commitFails: Bool
@@ -899,7 +926,9 @@ private actor StorageRepositoryDouble {
         failedJobs.remove(commit.jobID)
         committed.append(commit)
         let urls = manifest.frames.map(\.spoolURL)
-        pendingCleanupJobs[commit.jobID] = urls
+        pendingCleanupJobs[commit.jobID] = SegmentCleanupManifest(
+            jobID: commit.jobID, finalURL: commit.finalURL, verifiedBytes: commit.byteCount, spoolURLs: urls
+        )
         return urls
     }
 
@@ -926,7 +955,7 @@ private actor StorageRepositoryDouble {
     }
 
     func pendingCleanups() -> [SegmentCleanupManifest] {
-        pendingCleanupJobs.map { SegmentCleanupManifest(jobID: $0.key, spoolURLs: $0.value) }
+        Array(pendingCleanupJobs.values)
     }
 
     func completeCleanup(_ jobID: UUID) {

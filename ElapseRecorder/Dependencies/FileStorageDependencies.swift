@@ -4,6 +4,7 @@ import AVFoundation
 import Chronicle
 import ComposableArchitecture
 import CoreGraphics
+import Darwin
 import Defaults
 import Foundation
 import ImageIO
@@ -49,23 +50,6 @@ extension FileStorageClient: DependencyKey {
                 throw CaptureEngineError.fileWriteFailed(url)
             }
         },
-        deleteSessionCaptures: { bundleIdentifier, sessionID in
-            let directory = try FileStoragePaths.sessionDirectory(
-                bundleIdentifier: bundleIdentifier,
-                sessionID: sessionID,
-                create: false
-            )
-            guard FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)) else { return }
-            try FileManager.default.removeItem(at: directory)
-        },
-        deleteAppCaptures: { bundleIdentifier in
-            let directory = try FileStoragePaths.appDirectory(
-                bundleIdentifier: bundleIdentifier,
-                create: false
-            )
-            guard FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)) else { return }
-            try FileManager.default.removeItem(at: directory)
-        },
         spoolFrameURL: { handle, windowID, frameID, format in
             try FileStoragePaths.spoolFrameURL(handle: handle, windowID: windowID, frameID: frameID, format: format)
         },
@@ -82,8 +66,11 @@ extension FileStorageClient: DependencyKey {
             FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
         },
         fileSize: { url in
-            let values = try url.resourceValues(forKeys: [.fileSizeKey])
-            return values.fileSize ?? 0
+            // A recovery retry can reuse a URL whose cached size predates a restore or truncation.
+            guard let file = try FileStoragePaths.captureFile(at: url.path(percentEncoded: false)) else {
+                throw CocoaError(.fileReadNoSuchFile, userInfo: [NSURLErrorKey: url])
+            }
+            return Int(file.st_size)
         },
         availableCapacity: {
             let root = try FileStoragePaths.captureRoot()
@@ -101,35 +88,17 @@ extension FileStorageClient: DependencyKey {
         captureFileURLs: {
             FileStoragePaths.allCaptureFileURLs()
         },
-        filterExistingPaths: { paths in
-            var existing = Set<String>()
-            for path in paths where FileManager.default.fileExists(atPath: path) {
-                existing.insert(path)
-            }
-            return existing
-        },
-        removeFiles: { urls in
-            var reclaimed = 0
-            for url in urls {
-                let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                do {
-                    try FileManager.default.removeItem(at: url)
-                    reclaimed += size
-                } catch {
-                    continue
-                }
-            }
-            return reclaimed
-        },
+        inspectCaptureFiles: FileStoragePaths.inspectCaptureFiles,
         removeFilesStrict: { urls in
             var reclaimed = 0
             for url in urls {
-                let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                do {
-                    try FileManager.default.removeItem(at: url)
-                    reclaimed += size
-                } catch let error as CocoaError where error.code == .fileNoSuchFile {
-                    continue
+                let path = url.path(percentEncoded: false)
+                guard let file = try FileStoragePaths.captureFile(at: path) else { continue }
+                // A path in the ledger must never turn into a recursive directory deletion.
+                if Darwin.unlink(path) == 0 {
+                    reclaimed += Int(file.st_size)
+                } else if errno != ENOENT {
+                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: path])
                 }
             }
             return reclaimed
@@ -170,14 +139,6 @@ extension FileStorageClient: DependencyKey {
             reportIssue("FileStorageClient.write is unimplemented")
             throw CaptureEngineError.persistenceUnavailable
         },
-        deleteSessionCaptures: { _, _ in
-            reportIssue("FileStorageClient.deleteSessionCaptures is unimplemented")
-            throw CaptureEngineError.persistenceUnavailable
-        },
-        deleteAppCaptures: { _ in
-            reportIssue("FileStorageClient.deleteAppCaptures is unimplemented")
-            throw CaptureEngineError.persistenceUnavailable
-        },
         spoolFrameURL: { _, _, _, _ in
             reportIssue("FileStorageClient.spoolFrameURL is unimplemented")
             throw CaptureEngineError.persistenceUnavailable
@@ -210,12 +171,8 @@ extension FileStorageClient: DependencyKey {
             reportIssue("FileStorageClient.captureFileURLs is unimplemented")
             throw CaptureEngineError.persistenceUnavailable
         },
-        filterExistingPaths: { _ in
-            reportIssue("FileStorageClient.filterExistingPaths is unimplemented")
-            return []
-        },
-        removeFiles: { _ in
-            reportIssue("FileStorageClient.removeFiles is unimplemented")
+        inspectCaptureFiles: { _, _ in
+            reportIssue("FileStorageClient.inspectCaptureFiles is unimplemented")
             throw CaptureEngineError.persistenceUnavailable
         },
         removeFilesStrict: { _ in
@@ -311,6 +268,42 @@ nonisolated enum FileStoragePaths {
         return root
     }
 
+    static func captureFile(at path: String) throws -> stat? {
+        var info = stat()
+        guard Darwin.lstat(path, &info) == 0 else {
+            if errno == ENOENT { return nil }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: path])
+        }
+        guard info.st_mode & S_IFMT == S_IFREG else {
+            throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: path])
+        }
+        return info
+    }
+
+    static func inspectCaptureFiles(_ index: [ScreenshotFileReference], candidates: [URL]) throws -> CaptureFileInspection {
+        var inspection = CaptureFileInspection()
+        var known = Set<CaptureFileIdentity>()
+        known.reserveCapacity(index.count)
+        for reference in index {
+            if let info = try captureFile(at: reference.path) {
+                known.insert(CaptureFileIdentity(info))
+            } else if reference.canPrune {
+                // ENOENT can mean an unmounted drive or a temporarily unavailable parent.
+                let parent = URL(filePath: reference.path, directoryHint: .notDirectory).deletingLastPathComponent()
+                guard try parent.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+                    throw CocoaError(.fileReadNoSuchFile, userInfo: [NSURLErrorKey: parent])
+                }
+                inspection.missing.append(reference)
+            }
+        }
+        for url in candidates where !url.lastPathComponent.hasSuffix(".partial.mov") {
+            guard let info = try captureFile(at: url.path(percentEncoded: false)),
+                  known.insert(CaptureFileIdentity(info)).inserted else { continue }
+            inspection.orphans.append(url)
+        }
+        return inspection
+    }
+
     /// A chosen folder can already contain unrelated documents, images or movies. Never
     /// consider them orphans just because they aren't in the capture database.
     static func allCaptureFileURLs() -> [URL] {
@@ -346,9 +339,11 @@ nonisolated enum FileStoragePaths {
                 guard parent.lastPathComponent == "Segments", parent.deletingLastPathComponent().lastPathComponent == "Media",
                       UUID(uuidString: stem) != nil else { continue }
             case (4, "heic"), (4, "png"):
-                guard parent.lastPathComponent.hasPrefix("window-") else { continue }
+                guard parent.lastPathComponent.wholeMatch(of: #/window-[0-9]+/#) != nil,
+                      stem.wholeMatch(of: #/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}\.[0-9]{3}Z/#) != nil
+                else { continue }
             case (3, "mov"):
-                guard stem.hasPrefix("window-") else { continue }
+                guard stem.wholeMatch(of: #/window-[0-9]+/#) != nil else { continue }
             default:
                 continue
             }

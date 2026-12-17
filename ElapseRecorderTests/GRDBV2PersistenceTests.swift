@@ -54,6 +54,9 @@ final class GRDBV2PersistenceTests: XCTestCase {
         let initialRecovery = try await client.recoverSpoolFrames(10)
         let initialPending = try await client.pendingSpoolFrames(10)
         let initialBytes = try await client.spoolByteCount()
+        let pendingFiles = try await client.screenshotFileIndex()
+        XCTAssertEqual(pendingFiles.map(\.id), [first.id])
+        XCTAssertFalse(try XCTUnwrap(pendingFiles.first).canPrune)
         let hiddenCount = try await client.frameCount(FrameQuery(scope: .session(id: sessionID)))
         XCTAssertEqual(initialRecovery.map(\.state), [.registered])
         XCTAssertEqual(initialPending, [])
@@ -73,17 +76,19 @@ final class GRDBV2PersistenceTests: XCTestCase {
         XCTAssertEqual(failedRecovery.map(\.state), [.failed])
 
         let query = FrameQuery(scope: .session(id: sessionID))
-        let firstPage = try await client.framePage(query, nil, 1)
+        let firstPage = try await client.framePage(query, .first, 1)
         XCTAssertEqual(firstPage.frames.map(\.id), [first.id])
         XCTAssertEqual(firstPage.totalCount, 2)
         let cursor = try XCTUnwrap(firstPage.nextCursor)
-        let secondPage = try await client.framePage(query, cursor, 1)
+        XCTAssertEqual(firstPage.averageInterval, 10)
+        let secondPage = try await client.framePage(query, .after(cursor), 1)
         XCTAssertEqual(secondPage.frames.map(\.id), [second.id])
         XCTAssertNil(secondPage.nextCursor)
         let selected = try await client.framesByID([second.id, first.id])
         XCTAssertEqual(selected.map(\.id), [second.id, first.id])
     }
 
+    @MainActor
     func testReadyPNGIsVisibleButNeverQueuedForHEVC() async throws {
         let (_, client) = try temporaryBackend()
         let sessionID = UUID()
@@ -172,6 +177,12 @@ final class GRDBV2PersistenceTests: XCTestCase {
         XCTAssertEqual(Set(pendingCleanup.first?.spoolURLs ?? []), Set([first.spoolURL, second.spoolURL]))
         let committedSpoolBytes = try await client.spoolByteCount()
         XCTAssertEqual(committedSpoolBytes, 0)
+        try await client.closeSession(sessionID, Date(timeIntervalSince1970: 32))
+        let index = try await client.screenshotFileIndex()
+        XCTAssertEqual(Set(index.map(\.id)), [first.id, second.id, assetID])
+        XCTAssertFalse(index.contains(where: \.canPrune))
+        // Losing a redundant spool before cleanup must not erase the corresponding video frame.
+        _ = try await client.discardMissingAssets([first.id])
         try await client.completeSegmentCleanup(jobID)
         let remainingCleanup = try await client.pendingSegmentCleanups()
         XCTAssertEqual(remainingCleanup, [])
@@ -187,6 +198,26 @@ final class GRDBV2PersistenceTests: XCTestCase {
         XCTAssertEqual(files.count, 1)
         XCTAssertEqual(files.first?.path, finalURL.path)
         XCTAssertEqual(files.first?.sizeBytes, 151)
+        XCTAssertTrue(try XCTUnwrap(files.first).canPrune)
+    }
+
+    func testDeletionBatchKeepsOpenSessionsAndHasNoDuplicateFiles() async throws {
+        let (_, client) = try temporaryBackend()
+        let sessionID = UUID()
+        let windowID = UUID()
+        try await insertSessionAndWindow(client: client, sessionID: sessionID, windowID: windowID)
+        let frame = registration(id: UUID(), sessionID: sessionID, windowID: windowID, completedAt: Date(timeIntervalSince1970: 10))
+        try await client.registerSpoolFrame(frame)
+        _ = try await client.markSpoolFrameReady(frame.id, 80)
+        let active = try await client.prepareSessionDeletion([sessionID])
+        XCTAssertNil(active)
+        try await client.closeSession(sessionID, Date(timeIntervalSince1970: 11))
+        let ids = Array(repeating: sessionID, count: 1001)
+        let manifest = try await client.prepareSessionDeletion(ids)
+        XCTAssertEqual(manifest?.sessions.map(\.id), [sessionID])
+        XCTAssertEqual(manifest?.fileURLs, [frame.spoolURL])
+        let pending = try await client.pendingSessionDeletions()
+        XCTAssertEqual(pending.count, 1)
     }
 
     func testSessionDeletionTombstoneHidesRowsAndRecoversManifest() async throws {

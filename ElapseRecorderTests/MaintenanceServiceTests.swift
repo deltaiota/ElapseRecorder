@@ -4,6 +4,7 @@ import Foundation
 import XCTest
 
 final class MaintenanceServiceTests: XCTestCase {
+    @MainActor
     func testConcurrentDeletesAreSerializedAndUseStorageLeases() async throws {
         let active = LockIsolated(0)
         let maximumActive = LockIsolated(0)
@@ -33,7 +34,6 @@ final class MaintenanceServiceTests: XCTestCase {
             active.withValue { $0 -= 1 }
             return 1
         }
-        files.deleteSessionCaptures = { _, _ in }
 
         var coordinator = StorageCoordinatorClient.testValue
         coordinator.beginMaintenance = {
@@ -60,6 +60,7 @@ final class MaintenanceServiceTests: XCTestCase {
         XCTAssertEqual(Set(finalized.value), Set([first, second]))
     }
 
+    @MainActor
     func testRecoveryFinishesDurableTombstoneBeforeOtherMaintenance() async throws {
         let tombstoneID = UUID()
         let sessionID = UUID()
@@ -80,7 +81,6 @@ final class MaintenanceServiceTests: XCTestCase {
             removed.withValue { $0.append(contentsOf: urls) }
             return urls.count
         }
-        files.deleteSessionCaptures = { _, _ in }
 
         let environment = MaintenanceEnvironment(
             persistence: persistence,

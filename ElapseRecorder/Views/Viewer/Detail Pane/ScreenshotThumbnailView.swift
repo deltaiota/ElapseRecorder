@@ -25,7 +25,7 @@ struct ScreenshotThumbnailView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .task(id: record.id) {
+        .task(id: record.frameSource) {
             await loadThumbnail()
         }
     }
@@ -44,15 +44,10 @@ struct ScreenshotThumbnailView: View {
         // cancelled before this delay elapses, so its thumbnail is never fetched. Only
         // cells that linger long enough actually load.
         try? await Task.sleep(for: .milliseconds(90))
-        guard !Task.isCancelled else { return }
-
-        guard let loaded = try? await thumbnails.thumbnail(
+        guard !Task.isCancelled, let loaded = try? await thumbnails.thumbnail(
             record.frameSource,
             preferences.thumbnailMaximumPixelSize()
-        ) else {
-            return
-        }
-
+        ), !Task.isCancelled else { return }
         ThumbnailCache.shared.insert(loaded, forID: record.id)
         image = loaded
     }

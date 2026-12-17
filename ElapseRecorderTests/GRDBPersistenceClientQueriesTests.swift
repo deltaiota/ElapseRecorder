@@ -3,6 +3,44 @@ import Foundation
 import XCTest
 
 final class GRDBPersistenceClientQueriesTests: GRDBPersistenceTestCase {
+    func testLastPageAndItsPredecessorUseExclusiveKeysAndWindowWeightedCadence() async throws {
+        let client = try temporaryClient()
+        let start = Date(timeIntervalSince1970: 10)
+        let session = CaptureSession(id: UUID(), bundleIdentifier: "paint", displayName: "Paint", processIdentifier: 1, startedAt: start)
+        try await client.openSession(session)
+        let windows = [UUID(), UUID()]
+        for (index, id) in windows.enumerated() {
+            try await client.upsertWindow(MonitoredWindow(id: id, sessionID: session.id, systemWindowID: index + 1,
+                                                          displayNumber: index + 1, label: nil, firstSeenAt: start, lastSeenAt: start))
+        }
+        var frames: [ScreenshotRecord] = []
+        for (index, offset) in [0, 4, 4, 100, 105].enumerated() {
+            let id = try uuid("00000000-0000-0000-0000-00000000000\(index)")
+            let frame = ScreenshotRecord(id: id, windowID: windows[index < 3 ? 0 : 1], sessionID: session.id,
+                                         capturedAt: start.addingTimeInterval(Double(offset)), fileURL: URL(filePath: "/tmp/\(id).png"), fileSizeBytes: 1)
+            try await client.recordScreenshot(frame)
+            frames.append(frame)
+        }
+        let query = FrameQuery(scope: .app(bundleIdentifier: session.bundleIdentifier))
+        let latest = try await client.framePage(query, .latest, 3)
+        XCTAssertEqual(latest.frames, Array(frames.suffix(3)))
+        XCTAssertEqual(latest.totalCount, 5)
+        XCTAssertEqual(latest.averageInterval, 3) // (4 + 0 + 5) / 3. No gap across the two windows.
+        let cursor = try XCTUnwrap(latest.nextCursor)
+        let earlier = try await client.framePage(query, .before(cursor), 3)
+        XCTAssertNil(earlier.nextCursor)
+        XCTAssertEqual(earlier.frames + latest.frames, frames)
+        let first = try await client.framePage(query, .first, 2)
+        let later = try await client.framePage(query, .after(XCTUnwrap(first.nextCursor)), 3)
+        XCTAssertEqual(first.frames + later.frames, frames)
+        XCTAssertEqual(first.averageInterval, latest.averageInterval)
+        let snapshot = try await client.frameQuerySnapshot(query)
+        let loader = FramePageLoader(persistence: client)
+        var frozen: [ScreenshotRecord] = []
+        for try await record in loader.records(for: snapshot.selection, pageSize: 2) { frozen.append(record) }
+        XCTAssertEqual(frozen, frames)
+    }
+
     @MainActor
     func testQueriesReturnExpectedSummariesAndChronologicalScreenshots() async throws {
         let client = try temporaryClient()

@@ -4,6 +4,9 @@ import Foundation
 struct ViewerFeature: Reducer {
     enum StorageOperation: Equatable {
         case integritySweep
+        case waitingForSessionEnd(String)
+        case deletingApp
+        case deletingSession
         case bulkDelete
         case retention
         case changeLocation
@@ -27,10 +30,12 @@ struct ViewerFeature: Reducer {
         var flatTimelineEntries: [CaptureTimelineEntry] = []
         /// The complete frame scope currently represented by the bounded presentation page.
         var frameQuery: FrameQuery?
-        var nextFrameCursor: FrameCursor?
+        var nextFramePage: FramePagePosition?
+        var jumpToLatestTrigger = 0
         var frameTotalCount = 0
         var isLoadingMoreFrames = false
-        /// Cadence is computed by streaming the complete scope, never from the visible page.
+        /// Keep the query's interval when the user temporarily selects a subset of frames.
+        var scopeAverageInterval: TimeInterval?
         var averageScreenshotInterval: TimeInterval?
         var cadenceSelection: FrameSelection?
         var selectedBundleIdentifier: String?
@@ -38,7 +43,13 @@ struct ViewerFeature: Reducer {
         var selectedWindowID: UUID?
         var selectedSegment: WindowTitleSegment?
         var selectedScreenshotIDs: Set<UUID> = []
-        var quickLookURL: URL?
+        var quickLookURL: URL? {
+            didSet {
+                if let preview = extractedPreview, preview.url != quickLookURL { extractedPreview = nil }
+            }
+        }
+
+        var extractedPreview: QuickLookImage?
         /// True from the moment an export is requested until it finishes/cancels — used to
         /// guard re-entry and disable the Export button (covers the destination-picker phase).
         var isExporting = false
@@ -112,9 +123,9 @@ struct ViewerFeature: Reducer {
         case task
         case appsLoaded([AppCaptureSummary])
         case appSelected(String?)
-        case sessionsLoaded([CaptureSessionSummary])
+        case sessionsLoaded(bundleIdentifier: String, sessions: [CaptureSessionSummary], refreshing: UUID?)
         case sessionSelected(UUID?)
-        case windowsLoaded([WindowCaptureSummary])
+        case windowsLoaded(sessionID: UUID, windows: [WindowCaptureSummary])
         case sessionTimelineLoaded(SessionTimeline)
         case windowSelected(UUID?)
         case windowSegmentSelected(windowID: UUID, segment: WindowTitleSegment)
@@ -123,15 +134,19 @@ struct ViewerFeature: Reducer {
         case sessionListSelectionChanged(State.SessionListSelection?)
         case flatGallerySelected
         case flatTimelineEntriesLoaded([CaptureTimelineEntry])
-        case framePageLoaded(query: FrameQuery, page: FramePage, appending: Bool)
+        case framePageLoaded(query: FrameQuery, page: FramePage, position: FramePagePosition)
+        case framePageFailed(query: FrameQuery, message: String)
         case loadMoreFramesRequested
+        case jumpToLatestRequested
         case cadenceLoaded(selection: FrameSelection, average: TimeInterval?)
         case captureScreenshotRecorded(ScreenshotRecord, bundleIdentifier: String)
         case captureUnavailableRecorded(CaptureUnavailableRecord)
         case segmentCommitted(handle: RecordingSessionHandle, frameIDs: [UUID])
+        case compactedFramesLoaded(query: FrameQuery, frames: [ScreenshotRecord])
         case screenshotSelectionChanged(Set<UUID>)
         case quickLookURLChanged(URL?)
         case quickLookRequested(ScreenshotRecord)
+        case previewReady(frameID: UUID, image: QuickLookImage)
         case refresh
         case revealScreenshotInFinder(ScreenshotRecord)
         case exportSelectionRequested(FrameSelection)
@@ -158,6 +173,7 @@ struct ViewerFeature: Reducer {
         case enforceRetentionRequested
         case retentionEnforced(deletedSessionCount: Int)
         case loadingFailed(String)
+        case errorDismissed
     }
 
     @Dependency(\.fileRevealClient) var fileReveal
@@ -173,5 +189,5 @@ struct ViewerFeature: Reducer {
     @Dependency(\.perceptualHashClient) var perceptualHash
     @Dependency(\.date) var date
 
-    nonisolated enum CancelID: Hashable { case export }
+    nonisolated enum CancelID: Hashable { case apps, sessions, windows, timeline, page, cadence, preview, export }
 }

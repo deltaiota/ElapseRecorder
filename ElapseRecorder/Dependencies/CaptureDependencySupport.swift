@@ -50,8 +50,10 @@ nonisolated extension PersistenceClient {
             return 0
         },
         deleteSession: { _ in reportIssue("PersistenceClient.deleteSession is unimplemented") },
-        deleteApp: { _ in reportIssue("PersistenceClient.deleteApp is unimplemented") },
-        deleteScreenshots: { _ in reportIssue("PersistenceClient.deleteScreenshots is unimplemented") },
+        discardMissingAssets: { _ in
+            reportIssue("PersistenceClient.discardMissingAssets is unimplemented")
+            return []
+        },
         screenshotFileIndex: {
             reportIssue("PersistenceClient.screenshotFileIndex is unimplemented")
             return []

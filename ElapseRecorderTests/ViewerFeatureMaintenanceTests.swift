@@ -184,6 +184,26 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
         await store.receive(.appsLoaded([]))
     }
 
+    @MainActor
+    func testRetentionRefreshDoesNotQueryAnAlreadyDeletedSession() async {
+        var initial = ViewerFeature.State()
+        initial.storageOperation = .retention
+        initial.selectedBundleIdentifier = "editor"
+        initial.selectedSessionID = UUID()
+        initial.selectedWindowID = UUID()
+        let store = TestStore(initialState: initial) { ViewerFeature() } withDependencies: {
+            $0.persistenceClient.apps = { [] }
+            $0.persistenceClient.sessions = { _ in [] }
+            $0.persistenceClient.windows = { _ in XCTFail("Deleted session"); return [] }
+        }
+        store.exhaustivity = .off
+        await store.send(.retentionEnforced(deletedSessionCount: 1)).finish()
+        await store.skipReceivedActions()
+        XCTAssertNil(store.state.selectedSessionID)
+        XCTAssertNil(store.state.selectedWindowID)
+        XCTAssertNil(store.state.errorMessage)
+    }
+
     func testRetentionPolicySelectsByAgeAndSize() {
         let now = Date(timeIntervalSince1970: 10000)
         func session(_ number: Int, started: TimeInterval, bytes: Int) -> CaptureSessionSummary {

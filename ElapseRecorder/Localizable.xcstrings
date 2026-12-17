@@ -153,6 +153,70 @@
         }
       }
     },
+    "A capture file changed while it was being moved." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A capture file changed while it was being moved."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移动过程中捕获文件发生了变化。"
+          }
+        }
+      }
+    },
+    "A capture file destination is not safe to use." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A capture file destination is not safe to use."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法安全地写入所选位置。"
+          }
+        }
+      }
+    },
+    "A capture file source is not a regular file." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A capture file source is not a regular file."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所选捕获内容中有非常规文件。"
+          }
+        }
+      }
+    },
+    "A copied capture file could not be verified." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A copied capture file could not be verified."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法校验复制的捕获文件。"
+          }
+        }
+      }
+    },
     "About %@" : {
       "extractionState" : "manual",
       "localizations" : {

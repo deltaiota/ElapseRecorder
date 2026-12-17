@@ -28,9 +28,9 @@ Elapse Recorder is a native macOS menu bar app that takes periodic snapshots of 
 
 - **Records selected apps:** Add applications to the whitelist, set an interval from 1 second to 1 hour, and choose automatic or manual capture. Automatic capture follows the target app's lifetime; apps that are already open are detected at launch.
 - **Keeps windows organized:** Each capturable window is recorded separately. One uninterrupted app run becomes a session, with stable window numbers and a history of title changes. Minimized, off-screen, and zero-size windows are skipped.
-- **Makes captures easy to review:** Browse by app, session, and window; switch between window timelines and an app-wide gallery; and open individual frames with Quick Look.
+- **Makes captures easy to review:** Browse by app, session, and window. Jump to the latest frame, scroll back through older captures, or open a frame with Quick Look. The average interval uses the original capture times, even after compaction.
 - **Exports finished timelapses:** Export stored frames as H.264 (`.mp4` or `.mov`) or HEVC (`.mov`). Choose a frame rate or target duration, trim the range, cap the output resolution, add timestamps or crossfades, and optionally skip near-duplicate frames.
-- **Manages disk use:** New frames are written as HEIC or PNG, then compacted into verified HEVC segments in the background. Compaction yields to monitored foreground apps and adapts to CPU load. Optional age, size, and frame-count limits remove the oldest completed sessions first.
+- **Manages disk use:** HEIC frames are compacted into verified HEVC segments in the background. Lossless PNGs stay as individual files. Compaction yields to monitored foreground apps and adapts to CPU load. Optional age, size, and frame-count limits remove the oldest completed sessions first.
 - **Recovers from storage problems:** Recording pauses when the capture folder cannot be written and resumes after it becomes available again. Interrupted compaction keeps its source frames for recovery.
 
 ## Getting Started
@@ -46,7 +46,9 @@ The menu also includes a **Launch at Login** toggle and controls for pausing or 
 
 Captures stay on your Mac. The default folder is `~/Library/Application Support/ElapseRecorder/Captures`. In **Manage Storage**, choose a different folder for new captures only or move existing captures there too. Recording pauses during a move. The app's configured network connection is the Sparkle update feed hosted on GitHub Releases.
 
-Window captures can contain private text, account details, notifications, or other sensitive material. Whitelist only apps you intend to record. To delete old captures, select one or more apps and a cutoff date. Only completed sessions that started before that date are removed.
+Window captures can contain private text, account details, notifications, or other sensitive material. Whitelist only apps you intend to record.
+
+In **Manage Storage**, select one or more apps and a cutoff date to delete completed sessions that started before that date. **Delete All Captures** in the sidebar also removes the app from the whitelist. Both commands use the files’ recorded locations, including previous capture folders. Connect external drives before running **Integrity Sweep**.
 
 Screen Recording permission is required. Elapse Recorder may also request Accessibility access to distinguish visible windows from windows stowed by Stage Manager; capture still works without that optional permission.
 

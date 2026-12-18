@@ -225,17 +225,18 @@ private struct TimelineTrackStrip: View, Equatable {
         Canvas { context, size in
             let step = size.width / CGFloat(tracks.count)
             let weight = min(2, max(0.6, step * 0.5))
-            let radius = min(isSelected ? 5 : 3.5, step * 0.45)
-            let capRadius = min(3, step * 0.35)
+            let radius: CGFloat = min(isSelected ? 5 : 3.5, step * 0.45)
+            let capRadius: CGFloat = min(3, step * 0.35)
+            let maxCapY = size.height - capRadius - 1
             let nodeY = size.height / 2
-            let gapEnd = size.height * event.unavailableFraction
+            let gapEnd = size.height * CGFloat(event.unavailableFraction)
             for (index, track) in tracks.enumerated() {
                 guard let range = event.visibleRange(of: track) else { continue }
                 let x = (CGFloat(index) + 0.5) * step
                 let color = laneColor(track.displayNumber - 1)
                 let hasNode = track.windowID == event.windowID
-                let start = size.height * range.lowerBound
-                let capY = min(size.height - capRadius - 1, size.height * range.upperBound)
+                let start = size.height * CGFloat(range.lowerBound)
+                let capY = min(maxCapY, size.height * CGFloat(range.upperBound))
                 let showsCap = range.upperBound < 1 && (!hasNode || capY - nodeY > radius + capRadius + 1)
                 let end = range.upperBound == 1 ? size.height : (showsCap ? capY - capRadius : nodeY)
                 let split = min(end, max(start, gapEnd))

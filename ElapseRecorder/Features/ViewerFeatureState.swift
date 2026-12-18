@@ -44,6 +44,8 @@ extension ViewerFeature.State {
         selectedSegment = nil
         clearScreenshotSelection()
         isShowingFlatGallery = false
+        isLoading = false
+        isLoadingSessions = false
         sessions = []
         windows = []
         sessionTimeline = nil

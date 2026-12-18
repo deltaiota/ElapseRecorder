@@ -30,6 +30,7 @@ struct ViewerFeature: Reducer {
     struct State: Equatable {
         var apps: [AppCaptureSummary] = []
         var sessions: [CaptureSessionSummary] = []
+        var isLoadingSessions = false
         var windows: [WindowCaptureSummary] = []
         var sessionTimeline: SessionTimeline?
         var windowTimelineEntries: [CaptureTimelineEntry] = []
@@ -121,6 +122,7 @@ struct ViewerFeature: Reducer {
         case appsLoaded([AppCaptureSummary])
         case appSelected(String?)
         case sessionsLoaded(bundleIdentifier: String, sessions: [CaptureSessionSummary], refreshing: UUID?)
+        case sessionsFailed(bundleIdentifier: String, message: String)
         case sessionSelected(UUID?)
         case windowsLoaded(sessionID: UUID, windows: [WindowCaptureSummary])
         case sessionTimelineLoaded(SessionTimeline)

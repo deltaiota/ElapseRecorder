@@ -286,7 +286,7 @@ extension ViewerFeature {
                 let sessions = try await persistence.sessions(bundleIdentifier)
                 await send(.sessionsLoaded(bundleIdentifier: bundleIdentifier, sessions: sessions, refreshing: refreshing))
             } catch {
-                await send(.loadingFailed(error.localizedDescription))
+                await send(.sessionsFailed(bundleIdentifier: bundleIdentifier, message: error.localizedDescription))
             }
         }
         .cancellable(id: CancelID.sessions, cancelInFlight: true)

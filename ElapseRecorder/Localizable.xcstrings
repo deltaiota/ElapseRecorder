@@ -2401,6 +2401,22 @@
         }
       }
     },
+    "Loading sessions…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading sessions…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载会话…"
+          }
+        }
+      }
+    },
     "Lossless PNG" : {
       "localizations" : {
         "en" : {

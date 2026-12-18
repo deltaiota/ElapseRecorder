@@ -18,22 +18,17 @@ extension ViewerFeature {
                 return .none
 
             case let .appSelected(bundleIdentifier):
+                state.clearSelection()
+                guard let bundleIdentifier else { return .cancel(id: CancelID.sessions) }
                 state.selectedBundleIdentifier = bundleIdentifier
-                state.selectedSessionID = nil
-                state.selectedWindowID = nil
-                state.selectedSegment = nil
-                state.sessions = []
-                state.windows = []
-                state.sessionTimeline = nil
-                state.windowTimelineEntries = []
-                state.flatTimelineEntries = []
-                state.clearScreenshotSelection()
-                state.isShowingFlatGallery = false
-                state.clearFramePage()
-
-                guard let bundleIdentifier else { return .none }
-                state.isLoading = true
+                state.isLoadingSessions = true
                 return loadSessions(bundleIdentifier: bundleIdentifier)
+
+            case let .sessionsFailed(bundleIdentifier, message):
+                guard state.selectedBundleIdentifier == bundleIdentifier else { return .none }
+                state.isLoadingSessions = false
+                state.errorMessage = message
+                return .none
 
             case let .sessionsLoaded(bundleIdentifier, sessions, refreshing):
                 guard state.selectedBundleIdentifier == bundleIdentifier else { return .none }
@@ -50,7 +45,7 @@ extension ViewerFeature {
                     state.windowTimelineEntries = []
                     state.clearFramePage()
                 }
-                state.isLoading = false
+                state.isLoadingSessions = false
                 guard let refreshing, state.selectedSessionID == refreshing else { return .none }
                 var effects = [loadWindows(sessionID: refreshing), loadTimelineGraph(sessionID: refreshing)]
                 if let query = state.frameQuery { effects.append(loadFramePage(query: query, position: .first)) }

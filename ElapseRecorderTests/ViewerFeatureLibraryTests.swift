@@ -6,6 +6,66 @@ import XCTest
 
 final class ViewerFeatureLibraryTests: XCTestCase {
     @MainActor
+    func testOnlySelectedAppResponseEndsSessionLoading() async {
+        var state = ViewerFeature.State()
+        state.selectedBundleIdentifier = "previous"
+        state.sessions = [.init(id: UUID(), bundleIdentifier: "previous", displayName: "Previous", startedAt: .distantPast,
+                                endedAt: nil, windowCount: 1, screenshotCount: 1)]
+        state.selectedSessionID = state.sessions[0].id
+        state.isLoading = true
+        let results = AsyncStream<[CaptureSessionSummary]>.makeStream()
+        let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {
+            $0.persistenceClient.sessions = { _ in
+                for await sessions in results.stream { return sessions }
+                return []
+            }
+        }
+        await store.send(.appSelected("current")) {
+            $0.selectedBundleIdentifier = "current"
+            $0.selectedSessionID = nil
+            $0.isLoading = false
+            $0.sessions = []
+            $0.isLoadingSessions = true
+        }
+        await store.send(.appsLoaded([]))
+        await store.send(.sessionsLoaded(bundleIdentifier: "previous", sessions: state.sessions, refreshing: nil))
+        await store.send(.sessionsFailed(bundleIdentifier: "previous", message: "Stale error"))
+        results.continuation.yield([])
+        results.continuation.finish()
+        await store.receive(.sessionsLoaded(bundleIdentifier: "current", sessions: [], refreshing: nil)) {
+            $0.isLoadingSessions = false
+        }
+    }
+
+    @MainActor
+    func testDeselectingCancelsSessionLoadAndFailureClearsPlaceholder() async {
+        let failure = CocoaError(.fileReadNoPermission)
+        let store = TestStore(initialState: ViewerFeature.State()) { ViewerFeature() } withDependencies: {
+            $0.persistenceClient.sessions = { id in
+                if id == "slow" { try await Task.sleep(for: .seconds(30)) }
+                throw failure
+            }
+        }
+        await store.send(.appSelected("slow")) {
+            $0.selectedBundleIdentifier = "slow"
+            $0.isLoadingSessions = true
+        }
+        await store.send(.appSelected(nil)) {
+            $0.selectedBundleIdentifier = nil
+            $0.isLoadingSessions = false
+        }
+        await store.finish()
+        await store.send(.appSelected("unreadable")) {
+            $0.selectedBundleIdentifier = "unreadable"
+            $0.isLoadingSessions = true
+        }
+        await store.receive(.sessionsFailed(bundleIdentifier: "unreadable", message: failure.localizedDescription)) {
+            $0.isLoadingSessions = false
+            $0.errorMessage = failure.localizedDescription
+        }
+    }
+
+    @MainActor
     func testCaptureScreenshotUpdatesVisibleStateIncrementally() async {
         let bundleIdentifier = "com.example.ArtApp"
         let sessionID = UUID()

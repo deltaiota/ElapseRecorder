@@ -24,6 +24,15 @@ struct SessionListColumn: View {
                     .tag(ViewerFeature.State.SessionListSelection.flat)
                     .listRowSeparator(.hidden)
 
+                if store.isLoadingSessions {
+                    ProgressView("Loading sessions…")
+                        .controlSize(.small)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .selectionDisabled()
+                }
+
                 ForEach(activeSessions) { session in
                     sessionRow(session, isRecording: true)
                 }

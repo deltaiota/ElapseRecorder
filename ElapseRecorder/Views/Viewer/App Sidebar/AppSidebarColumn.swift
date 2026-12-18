@@ -95,26 +95,24 @@ struct AppSidebarColumn: View {
         )
         .tag(context.app.bundleIdentifier)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button(role: .destructive) {
+            swipeButton(Text("Delete All Captures"), symbol: .trash, role: .destructive) {
                 appPendingDeletion = context.app
-            } label: {
-                Label("Delete All Captures", systemSymbol: .trash)
             }
             .disabled(store.isExporting || store.storageOperation != nil)
 
             if let action = context.command {
-                Button(action.title, systemSymbol: action.systemSymbol) {
+                swipeButton(Text(action.title), symbol: action.systemSymbol) {
                     actions.perform(action, for: context.app)
                 }
                 .disabled(action == .startCapture && !context.isRunning)
                 .tint(action.tint)
 
-                Button("Remove \(context.app.displayName) from Whitelist", systemSymbol: .minusCircle) {
+                swipeButton(Text("Remove \(context.app.displayName) from Whitelist"), symbol: .minusCircle) {
                     actions.removeFromWhitelist(context.app)
                 }
                 .tint(.gray)
             } else {
-                Button("Add \(context.app.displayName) to Whitelist", systemSymbol: .plusCircleFill) {
+                swipeButton(Text("Add \(context.app.displayName) to Whitelist"), symbol: .plusCircleFill) {
                     actions.addToWhitelist(context.app)
                 }
                 .tint(.green)
@@ -145,6 +143,16 @@ struct AppSidebarColumn: View {
             }
             .disabled(store.isExporting || store.storageOperation != nil)
         }
+    }
+
+    private func swipeButton(
+        _ title: Text, symbol: SFSymbol, role: ButtonRole? = nil, action: @escaping () -> Void
+    ) -> some View {
+        Button(role: role, action: action) {
+            Image(systemSymbol: symbol)
+        }
+        .accessibilityLabel(title)
+        .help(title)
     }
 
     private func appRowContext(

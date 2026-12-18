@@ -14,7 +14,7 @@ import UniformTypeIdentifiers
 
 extension FileStorageClient: DependencyKey {
     static let liveValue = Self(
-        captureRoot: FileStoragePaths.captureRoot,
+        captureRoot: { try FileStoragePaths.captureRoot() },
         prepareCaptureRoot: { directory in
             let root = (directory ?? FileStoragePaths.defaultCaptureRoot).standardizedFileURL
             guard root.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
@@ -88,7 +88,10 @@ extension FileStorageClient: DependencyKey {
         captureFileURLs: {
             FileStoragePaths.allCaptureFileURLs()
         },
-        inspectCaptureFiles: FileStoragePaths.inspectCaptureFiles,
+        // Swift 6.2.4 crashes inferring isolation when converting this method reference to async.
+        inspectCaptureFiles: { index, candidates in
+            try FileStoragePaths.inspectCaptureFiles(index, candidates: candidates)
+        },
         removeFilesStrict: { urls in
             var reclaimed = 0
             for url in urls {

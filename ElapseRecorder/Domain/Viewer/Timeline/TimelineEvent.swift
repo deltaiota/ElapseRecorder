@@ -26,6 +26,8 @@ nonisolated struct TimelineEvent: Equatable, Identifiable {
     let id: RowID
     let timestamp: Date
     let kind: Kind
+    private(set) var index = 0
+    private var followsSameTimestamp = false
     private(set) var intervalEnd: Date = .distantPast
     private(set) var unavailableUntil: Date?
     private(set) var startsDay = false
@@ -106,6 +108,8 @@ nonisolated struct TimelineEvent: Equatable, Identifiable {
         var gapEnd: Date?
         for index in result.indices {
             let date = result[index].timestamp
+            result[index].index = index
+            result[index].followsSameTimestamp = index > 0 && result[index - 1].timestamp == date
             if case let .gap(_, until) = result[index].kind { gapEnd = until }
             if let gapEnd, gapEnd > date { result[index].unavailableUntil = gapEnd }
             let next = index + 1 < result.count ? result[index + 1].timestamp : end
@@ -114,6 +118,49 @@ nonisolated struct TimelineEvent: Equatable, Identifiable {
             result[index].startsDay = newDay
         }
         return result
+    }
+
+    /// Windows observed in one capture tick share timestamps, not rows. Use the first and
+    /// last actual nodes to decide which row starts the track and which can end it.
+    nonisolated struct Track: Equatable {
+        let windowID: UUID
+        let displayNumber: Int
+        let nodes: ClosedRange<Int>
+        let diedAt: Date
+    }
+
+    static func tracks(for lanes: [WindowLane], events: [Self]) -> [Track] {
+        var nodes: [UUID: ClosedRange<Int>] = [:]
+        nodes.reserveCapacity(lanes.count)
+        for event in events {
+            guard let id = event.windowID else { continue }
+            nodes[id] = (nodes[id]?.lowerBound ?? event.index) ... event.index
+        }
+        return lanes.compactMap { lane in
+            guard let range = nodes[lane.windowID] else { return nil }
+            return Track(windowID: lane.windowID, displayNumber: lane.displayNumber, nodes: range, diedAt: lane.diedAt)
+        }
+    }
+
+    /// Fractions of this row's height: 0 and 1 meet adjacent rows, 0.5 is the node.
+    func visibleRange(of track: Track) -> ClosedRange<Double>? {
+        guard index >= track.nodes.lowerBound else { return nil }
+        if index > track.nodes.upperBound {
+            guard timestamp < track.diedAt || (timestamp == track.diedAt && !followsSameTimestamp) else { return nil }
+        }
+        let start = index == track.nodes.lowerBound ? 0.5 : 0
+        let end = index < track.nodes.upperBound ? 1 : position(of: track.diedAt)
+        return start ... end
+    }
+
+    var unavailableFraction: Double {
+        unavailableUntil.map(position) ?? 0
+    }
+
+    private func position(of date: Date) -> Double {
+        if date <= timestamp { return 0.5 }
+        if date >= intervalEnd { return 1 }
+        return 0.5 + 0.5 * date.timeIntervalSince(timestamp) / intervalEnd.timeIntervalSince(timestamp)
     }
 
     private static func mergedUnavailableSpans(_ spans: [TimeSpan], notBefore lowerBound: Date) -> [TimeSpan] {

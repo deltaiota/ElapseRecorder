@@ -11,8 +11,7 @@ struct DetailPaneView: View {
 
     @Default(.screenshotGridItemSize) private var gridItemSize
     @State private var timelineAnchor: TimelineEvent.RowID?
-    @State private var lastWindowID: UUID?
-    @State private var lastSegmentID: UUID?
+    @State private var lastTimelineRow: TimelineEvent.RowID?
 
     var body: some View {
         Group {
@@ -40,8 +39,7 @@ struct DetailPaneView: View {
         .background(.background)
         .onChange(of: store.selectedSessionID) {
             timelineAnchor = nil
-            lastWindowID = nil
-            lastSegmentID = nil
+            lastTimelineRow = nil
         }
         .overlay {
             if store.exportPhase == .preparing {
@@ -93,14 +91,13 @@ struct DetailPaneView: View {
                 Text("Timeline").fontWeight(.semibold)
                 Spacer()
                 Button("View All Screenshots") {
+                    lastTimelineRow = nil
                     store.send(.windowPickerSelectionChanged(.session))
                 }
                 .controlSize(.small)
                 .disabled(store.sessionTimeline?.lanes.contains { $0.screenshotCount > 0 } != true)
             } else {
                 Button("Timeline") {
-                    lastWindowID = store.selectedWindowID
-                    lastSegmentID = store.selectedSegment?.id
                     store.send(.windowPickerSelectionChanged(.timeline))
                 }
                 .buttonStyle(.plain)
@@ -146,6 +143,7 @@ struct DetailPaneView: View {
 
     private func scopeButton(_ scope: ViewerFeature.State.WindowPickerSelection, title: String) -> some View {
         Button {
+            if scope != store.windowPickerSelection || store.selectedSegment != nil { lastTimelineRow = nil }
             store.send(.windowPickerSelectionChanged(scope))
         } label: {
             if scope == store.windowPickerSelection, store.selectedSegment == nil {
@@ -173,16 +171,13 @@ struct DetailPaneView: View {
     @ViewBuilder
     private func timelineGraph() -> some View {
         if let timeline = store.sessionTimeline {
-            TimelineGraphView(
-                timeline: timeline,
-                selectedWindowID: lastWindowID,
-                selectedSegmentID: lastSegmentID,
-                scrollAnchor: $timelineAnchor,
-                onSelectWindow: { store.send(.windowPickerSelectionChanged(.window(id: $0))) },
-                onSelectSegment: { windowID, segment in
+            TimelineGraphView(timeline: timeline, selection: $lastTimelineRow, scrollAnchor: $timelineAnchor) { windowID, segment in
+                if let segment {
                     store.send(.windowSegmentSelected(windowID: windowID, segment: segment))
+                } else {
+                    store.send(.windowPickerSelectionChanged(.window(id: windowID)))
                 }
-            )
+            }
         } else {
             Color.clear
         }

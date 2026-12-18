@@ -11,33 +11,23 @@ private func laneColor(_ index: Int) -> Color {
 /// Time determines the order, not the row height. Keep the scroll anchor in the parent
 /// so leaving the timeline to browse a segment doesn't lose the reading position.
 struct TimelineGraphView: View {
+    @Binding private var selection: TimelineEvent.RowID?
     @Binding private var scrollAnchor: TimelineEvent.RowID?
     private let events: [TimelineEvent]
-    private let tracks: [WindowLane]
-    private let selectedID: TimelineEvent.RowID?
-    private let onSelectWindow: (UUID) -> Void
-    private let onSelectSegment: (UUID, WindowTitleSegment) -> Void
+    private let tracks: [TimelineEvent.Track]
+    private let onOpen: (UUID, WindowTitleSegment?) -> Void
 
     init(
         timeline: SessionTimeline,
-        selectedWindowID: UUID?,
-        selectedSegmentID: UUID?,
+        selection: Binding<TimelineEvent.RowID?>,
         scrollAnchor: Binding<TimelineEvent.RowID?>,
-        onSelectWindow: @escaping (UUID) -> Void,
-        onSelectSegment: @escaping (UUID, WindowTitleSegment) -> Void
+        onOpen: @escaping (UUID, WindowTitleSegment?) -> Void
     ) {
         events = TimelineEvent.events(in: timeline)
-        tracks = timeline.lanes
-        if let selectedWindowID, let selectedSegmentID {
-            selectedID = .segment(windowID: selectedWindowID, segmentID: selectedSegmentID)
-        } else if let selectedWindowID {
-            selectedID = .window(selectedWindowID)
-        } else {
-            selectedID = nil
-        }
+        tracks = TimelineEvent.tracks(for: timeline.lanes, events: events)
+        _selection = selection
         _scrollAnchor = scrollAnchor
-        self.onSelectWindow = onSelectWindow
-        self.onSelectSegment = onSelectSegment
+        self.onOpen = onOpen
     }
 
     var body: some View {
@@ -50,10 +40,15 @@ struct TimelineGraphView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(events) { event in
+                        let next = event.index + 1
                         TimelineEventRow(
-                            event: event, tracks: tracks, isSelected: isSelected(event),
-                            onSelectWindow: onSelectWindow, onSelectSegment: onSelectSegment
-                        )
+                            event: event, tracks: tracks, isSelected: selection == event.id,
+                            showsDivider: next < events.count && events[next].id != selection
+                        ) { windowID, segment in
+                            // Opening the whole window from a title still has one origin row.
+                            selection = event.id
+                            onOpen(windowID, segment)
+                        }
                     }
                 }
                 .scrollTargetLayout()
@@ -62,45 +57,38 @@ struct TimelineGraphView: View {
             .background(.background)
         }
     }
-
-    private func isSelected(_ event: TimelineEvent) -> Bool {
-        if case let .window(windowID)? = selectedID { return event.windowID == windowID }
-        return event.id == selectedID
-    }
 }
 
 private struct TimelineEventRow: View {
     let event: TimelineEvent
-    let tracks: [WindowLane]
+    let tracks: [TimelineEvent.Track]
     let isSelected: Bool
-    let onSelectWindow: (UUID) -> Void
-    let onSelectSegment: (UUID, WindowTitleSegment) -> Void
-
-    private var trackWidth: CGFloat { min(60, CGFloat(tracks.count) * 16) }
+    let showsDivider: Bool
+    let onOpen: (UUID, WindowTitleSegment?) -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            timeLabel.frame(width: 54, alignment: .trailing)
+        HStack(spacing: 8) {
+            timeLabel.frame(width: 46, alignment: .trailing)
             TimelineTrackStrip(tracks: tracks, event: event, isSelected: isSelected)
                 .equatable()
-                .frame(width: trackWidth)
-                .frame(minHeight: 56, maxHeight: .infinity)
+                .frame(width: min(60, CGFloat(tracks.count) * 16))
                 .accessibilityHidden(true)
-            VStack(spacing: 0) {
-                content.frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                Divider()
-            }
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .overlay(alignment: .bottom) {
+                    if showsDivider, !isSelected { Divider() }
+                }
         }
+        .frame(height: 56)
         .padding(.horizontal, 12)
         .background {
             if isSelected {
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(Color.accentColor.opacity(0.12))
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
             }
         }
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var timeLabel: some View {
@@ -114,7 +102,6 @@ private struct TimelineEventRow: View {
             }
         }
         .foregroundStyle(.secondary)
-        .padding(.top, 11)
         .lineLimit(1)
         .minimumScaleFactor(0.8)
         .help(preciseTime)
@@ -128,43 +115,43 @@ private struct TimelineEventRow: View {
         case let .segment(windowID, number, segment):
             VStack(alignment: .leading, spacing: 0) {
                 Button {
-                    onSelectSegment(windowID, segment)
+                    onOpen(windowID, segment)
                 } label: {
-                    titleRow(segment.displayTitle, count: segment.screenshotCount)
+                    titleRow(segment.displayTitle)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .help(segment.displayTitle)
-                HStack(spacing: 5) {
-                    Button("Window \(number)") { onSelectWindow(windowID) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Color.accentColor)
+                metadata(duration: segment.endedAt.timeIntervalSince(segment.startedAt), count: segment.screenshotCount) {
+                    Button("Window \(number)") { onOpen(windowID, nil) }
+                        .buttonStyle(.link)
+                        .foregroundStyle(.link)
+                        .fixedSize()
                         .accessibilityLabel("Open Window \(number)")
                         .help("Open Window \(number)")
                     Text(verbatim: "·").accessibilityHidden(true)
-                    duration(segment.endedAt.timeIntervalSince(segment.startedAt))
                 }
-                .foregroundStyle(.secondary)
-                .font(.caption)
-                .padding(.bottom, 6)
             }
         case let .window(windowID, number, start, end, count):
             Button {
-                onSelectWindow(windowID)
+                onOpen(windowID, nil)
             } label: {
                 VStack(alignment: .leading, spacing: 0) {
-                    titleRow(String(localized: "Window \(number)"), count: count)
-                    duration(end.timeIntervalSince(start))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.bottom, 6)
+                    titleRow(String(localized: "Window \(number)"))
+                    metadata(duration: end.timeIntervalSince(start), count: count) {}
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         case let .gap(start, end):
             HStack(spacing: 6) {
                 Text("Capture unavailable")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
                 duration(end.timeIntervalSince(start))
+                    .font(.caption.monospacedDigit())
             }
             .foregroundStyle(.secondary)
             .font(.callout)
@@ -173,63 +160,85 @@ private struct TimelineEventRow: View {
         }
     }
 
-    private func titleRow(_ title: String, count: Int) -> some View {
-        let countLabel = String(localized: "\(count) screenshots")
-        return HStack(spacing: 6) {
+    private func titleRow(_ title: String) -> some View {
+        HStack(spacing: 6) {
             Text(title)
-                .font(.body.weight(isSelected ? .semibold : .regular))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 0)
-            ViewThatFits(in: .horizontal) {
-                Text(countLabel).fixedSize()
-                Label(count.formatted(), systemSymbol: .photo)
-            }
-            .foregroundStyle(.secondary)
-            .font(.caption)
-            .lineLimit(1)
-            .accessibilityLabel(countLabel)
             Image(systemSymbol: .chevronCompactRight)
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
-        .frame(minHeight: 26)
+        .frame(minHeight: 20)
         .contentShape(.rect)
     }
 
-    private func duration(_ seconds: TimeInterval) -> Text {
+    private func metadata(duration seconds: TimeInterval, count: Int, @ViewBuilder window: () -> some View) -> some View {
+        let countLabel = String(localized: "\(count) screenshots")
+        return HStack(spacing: 4) {
+            window()
+            duration(seconds)
+            Spacer(minLength: 0)
+            HStack(spacing: 3) {
+                Image(systemSymbol: .photo)
+                Text(count, format: .number)
+            }
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(countLabel)
+            .help(countLabel)
+        }
+        .font(.caption)
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .frame(minHeight: 20)
+    }
+
+    @ViewBuilder
+    private func duration(_ seconds: TimeInterval) -> some View {
         let time = Duration.seconds(max(0, seconds))
-        return Text(time < .seconds(1)
-            ? time.formatted(.units(allowed: [.milliseconds]))
-            : time.formatted(.units(maximumUnitCount: 2)))
+        if time < .seconds(1) {
+            Text(time, format: .units(allowed: [.milliseconds], width: .narrow))
+        } else {
+            let label = Text(time, format: .units(maximumUnitCount: 2))
+            ViewThatFits(in: .horizontal) {
+                label.fixedSize()
+                Text(time, format: .time(pattern: .hourMinuteSecond))
+                    .minimumScaleFactor(0.85)
+            }
+            .lineLimit(1)
+            .accessibilityLabel(label)
+            .help(label)
+        }
     }
 }
 
 private struct TimelineTrackStrip: View, Equatable {
-    let tracks: [WindowLane]
+    let tracks: [TimelineEvent.Track]
     let event: TimelineEvent
     let isSelected: Bool
 
     var body: some View {
         Canvas { context, size in
-            let step = (size.width - 14) / CGFloat(max(1, tracks.count - 1))
-            let weight = tracks.count > 1 ? min(2.5, max(0.6, step * 0.5)) : 2.5
-            let nodeY: CGFloat = 18
-            let time = event.timestamp
-            let interval = event.intervalEnd.timeIntervalSince(time)
-            func position(_ date: Date) -> CGFloat {
-                guard interval > 0 else { return size.height }
-                return min(size.height, nodeY + size.height * CGFloat(date.timeIntervalSince(time) / interval))
-            }
-            for (index, track) in tracks.enumerated() where track.bornAt <= time && track.diedAt >= time {
-                let x = tracks.count == 1 ? size.width / 2 : 7 + CGFloat(index) * step
+            let step = size.width / CGFloat(tracks.count)
+            let weight = min(2, max(0.6, step * 0.5))
+            let radius = min(isSelected ? 5 : 3.5, step * 0.45)
+            let capRadius = min(3, step * 0.35)
+            let nodeY = size.height / 2
+            let gapEnd = size.height * event.unavailableFraction
+            for (index, track) in tracks.enumerated() {
+                guard let range = event.visibleRange(of: track) else { continue }
+                let x = (CGFloat(index) + 0.5) * step
                 let color = laneColor(track.displayNumber - 1)
                 let hasNode = track.windowID == event.windowID
-                let start = track.bornAt == time ? nodeY : 0
-                let endsHere = track.diedAt < event.intervalEnd || track.diedAt == time
-                let end = endsHere ? min(size.height - 4, track.diedAt == time ? nodeY : position(track.diedAt)) : size.height
-                let split = event.unavailableUntil.map { min(end, position($0)) } ?? start
+                let start = size.height * range.lowerBound
+                let capY = min(size.height - capRadius - 1, size.height * range.upperBound)
+                let showsCap = range.upperBound < 1 && (!hasNode || capY - nodeY > radius + capRadius + 1)
+                let end = range.upperBound == 1 ? size.height : (showsCap ? capY - capRadius : nodeY)
+                let split = min(end, max(start, gapEnd))
                 if split > start {
                     context.stroke(
                         line(from: start, to: split, at: x), with: .color(color.opacity(0.55)),
@@ -239,16 +248,13 @@ private struct TimelineTrackStrip: View, Equatable {
                 if end > split {
                     context.stroke(line(from: split, to: end, at: x), with: .color(color.opacity(0.85)), lineWidth: weight)
                 }
-                if endsHere, !hasNode || end - start > 8 {
-                    context.stroke(Path(ellipseIn: CGRect(x: x - 3, y: end - 3, width: 6, height: 6)),
-                                   with: .color(color), lineWidth: 1.5)
+                if showsCap {
+                    let cap = CGRect(x: x - capRadius, y: capY - capRadius, width: 2 * capRadius, height: 2 * capRadius)
+                    context.stroke(Path(ellipseIn: cap), with: .color(color), lineWidth: min(1.5, weight))
                 }
                 if hasNode {
-                    let node = CGRect(x: x - 4, y: nodeY - 4, width: 8, height: 8)
+                    let node = CGRect(x: x - radius, y: nodeY - radius, width: radius * 2, height: radius * 2)
                     context.fill(Path(ellipseIn: node), with: .color(color))
-                    if isSelected {
-                        context.stroke(Path(ellipseIn: node.insetBy(dx: -2, dy: -2)), with: .color(color), lineWidth: 1)
-                    }
                 }
             }
         }
@@ -318,11 +324,9 @@ private struct TimelineTrackStrip: View, Equatable {
                 ),
             ]
         ),
-        selectedWindowID: nil,
-        selectedSegmentID: nil,
+        selection: .constant(nil),
         scrollAnchor: .constant(nil),
-        onSelectWindow: { _ in },
-        onSelectSegment: { _, _ in }
+        onOpen: { _, _ in }
     )
     .frame(width: 500, height: 620)
 }

@@ -65,6 +65,43 @@ final class TimelineEventTests: XCTestCase {
         )
     }
 
+    func testSimultaneousWindowsStartOnlyAtTheirOwnNodesAndStayConnectedAcrossTiedRows() throws {
+        let start = Date(timeIntervalSince1970: 100)
+        let end = start.addingTimeInterval(10)
+        let lanes = (1 ... 2).map { number in
+            WindowLane(windowID: UUID(), displayNumber: number, systemWindowID: number, bornAt: start, diedAt: end,
+                       segments: [start, end, end].map { date in
+                           WindowTitleSegment(id: UUID(), title: "Draft", startedAt: date, endedAt: end, screenshotCount: 1)
+                       }, screenshotCount: 3)
+        }
+        let timeline = SessionTimeline(sessionID: UUID(), startedAt: start, endedAt: end, lanes: lanes, unavailableSpans: [])
+        let events = TimelineEvent.events(in: timeline)
+        let tracks = TimelineEvent.tracks(for: lanes, events: events)
+        let first = try XCTUnwrap(tracks.first)
+        let second = try XCTUnwrap(tracks.last)
+        XCTAssertEqual(events.map { $0.visibleRange(of: first) }, [0.5 ... 1, 0 ... 1, 0 ... 1, 0 ... 0.5, nil, nil, nil])
+        XCTAssertEqual(events.map { $0.visibleRange(of: second) }, [nil, 0.5 ... 1, 0 ... 1, 0 ... 1, 0 ... 1, 0 ... 0.5, nil])
+    }
+
+    func testTrackEndsOnlyOnceWhenAnotherWindowAndAnOutageShareItsEndTime() throws {
+        let start = Date(timeIntervalSince1970: 100)
+        let change = start.addingTimeInterval(10)
+        let end = start.addingTimeInterval(30)
+        let lanes = [
+            WindowLane(windowID: UUID(), displayNumber: 1, systemWindowID: 1, bornAt: start, diedAt: change, segments: [], screenshotCount: 1),
+            WindowLane(windowID: UUID(), displayNumber: 2, systemWindowID: 2, bornAt: change, diedAt: end, segments: [], screenshotCount: 1),
+        ]
+        let timeline = SessionTimeline(sessionID: UUID(), startedAt: start, endedAt: end, lanes: lanes,
+                                       unavailableSpans: [.init(startedAt: change, endedAt: change.addingTimeInterval(10))])
+        let events = TimelineEvent.events(in: timeline)
+        let tracks = TimelineEvent.tracks(for: lanes, events: events)
+        let first = try XCTUnwrap(tracks.first)
+        let second = try XCTUnwrap(tracks.last)
+        XCTAssertEqual(events.map { $0.visibleRange(of: first) }, [0.5 ... 1, 0 ... 0.5, nil, nil])
+        XCTAssertEqual(events.map { $0.visibleRange(of: second) }, [nil, 0.5 ... 1, 0 ... 1, 0 ... 0.5])
+        XCTAssertEqual(events.map(\.unavailableFraction), [0, 0, 0.75, 0])
+    }
+
     func testEventsMergeUnavailableSpansAndDiscardEmptySpans() throws {
         let sessionID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
         let start = Date(timeIntervalSince1970: 100)

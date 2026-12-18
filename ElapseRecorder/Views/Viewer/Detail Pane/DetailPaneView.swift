@@ -73,11 +73,7 @@ struct DetailPaneView: View {
 
     /// Timeline graph or a window's grid, under a persistent breadcrumb.
     private func sessionDetail() -> some View {
-        VStack(spacing: 0) {
-            breadcrumbHeader()
-
-            Divider()
-
+        Group {
             if store.isShowingTimelineGraph {
                 timelineGraph()
             } else {
@@ -88,6 +84,7 @@ struct DetailPaneView: View {
                     }
             }
         }
+        .pinnedScrollHeader { breadcrumbHeader() }
     }
 
     private func breadcrumbHeader() -> some View {
@@ -122,7 +119,6 @@ struct DetailPaneView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.bar)
     }
 
     private var separator: some View {

@@ -34,7 +34,6 @@ struct StorageManagementView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            summary
             Form {
                 captureLocation
                 retention
@@ -44,6 +43,7 @@ struct StorageManagementView: View {
             .formStyle(.grouped)
             .buttonStyle(.bordered)
             .disabled(store.storageOperation != nil)
+            .pinnedScrollHeader { summary }
 
             Divider()
             HStack(spacing: 12) {
@@ -75,6 +75,7 @@ struct StorageManagementView: View {
         }
         .padding(.horizontal, 24)
         .padding(.top, 20)
+        .padding(.bottom, 12)
     }
 
     private func metric(_ title: LocalizedStringKey, _ value: String) -> some View {

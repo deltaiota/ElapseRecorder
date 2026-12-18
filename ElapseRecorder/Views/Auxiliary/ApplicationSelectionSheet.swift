@@ -35,13 +35,14 @@ struct ApplicationSelectionSheet: View {
                 } else {
                     table
                 }
+                Divider()
                 selectionBar
             }
             .navigationTitle(isAdding ? Text("Whitelist Applications") : Text("Select Apps"))
             .toolbar {
                 ToolbarItem {
                     HStack(spacing: 8) {
-                        searchField.frame(width: isAdding ? 200 : 265)
+                        searchField
                         if isAdding {
                             Button("Refresh", systemSymbol: .arrowCounterclockwise) { refreshRunning() }
                                 .help("Refresh")
@@ -86,14 +87,16 @@ struct ApplicationSelectionSheet: View {
         .fileDialogDefaultDirectory(.applicationDirectory)
     }
 
-    @ViewBuilder
     private var searchField: some View {
-        let field = ApplicationSearchField(text: $model.searchText)
-        if #available(macOS 26.0, *) {
-            field.glassEffect(.regular.interactive())
-        } else {
-            field
-        }
+        ApplicationSearchField(text: $model.searchText)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: isAdding ? 200 : 265)
+            .background {
+                // Let only the glass deform, not the field editor or its toolbar slot.
+                if #available(macOS 26.0, *) {
+                    Color.clear.glassEffect(.regular.interactive())
+                }
+            }
     }
 
     private var table: some View {

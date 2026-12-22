@@ -1,3 +1,4 @@
+import Luminare
 import SFSafeSymbols
 import SwiftUI
 import TranslateKit
@@ -8,11 +9,8 @@ struct AppSidebarRow: View {
     @State private var isShowingInfo = false
     @State private var isShowingCaptureUnavailableReason = false
 
-    private var identity: InstalledAppIdentity {
-        InstalledAppIdentity(app: model.app)
-    }
-
     var body: some View {
+        let identity = model.identity
         HStack {
             AppIconView(icon: identity.icon)
                 .frame(height: 32)
@@ -57,11 +55,10 @@ struct AppSidebarRow: View {
             } label: {
                 Image(systemSymbol: .infoCircle)
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
+            .buttonStyle(.luminareIcon(isActive: isShowingInfo))
             .accessibilityLabel("Show app information")
             .help("Show app information")
-            .popover(isPresented: $isShowingInfo, arrowEdge: .trailing) {
+            .luminarePopover(isPresented: $isShowingInfo, arrowEdge: .trailing) {
                 AppInfoView(app: model.app, identity: identity)
             }
         }
@@ -103,12 +100,16 @@ struct AppSidebarRow: View {
         return "\(seconds)s"
     }
 
-    struct Model {
+    struct Model: Identifiable {
         let app: AppCaptureSummary
-        let isWhitelisted: Bool
+        let identity: InstalledAppIdentity
+        let command: ViewerView.CaptureCommand?
         let isRunning: Bool
         let isCapturing: Bool
         var unavailableReason: CaptureUnavailableReason?
+
+        var id: String { app.id }
+        var isWhitelisted: Bool { command != nil }
 
         var captureIndicator: CaptureIndicator? {
             if let unavailableReason { return .unavailable(unavailableReason) }
@@ -141,16 +142,12 @@ struct AppSidebarRow: View {
 }
 
 #Preview {
+    let app = AppCaptureSummary(bundleIdentifier: "com.apple.TextEdit", displayName: "TextEdit", sessionCount: 3, screenshotCount: 128, lastCapturedAt: .now)
     AppSidebarRow(
         model: .init(
-            app: AppCaptureSummary(
-                bundleIdentifier: "com.apple.TextEdit",
-                displayName: "TextEdit",
-                sessionCount: 3,
-                screenshotCount: 128,
-                lastCapturedAt: .now
-            ),
-            isWhitelisted: true,
+            app: app,
+            identity: InstalledAppIdentity(app: app),
+            command: .pauseAuto,
             isRunning: true,
             isCapturing: false
         )

@@ -1,5 +1,6 @@
 import ComposableArchitecture
 import Defaults
+import Luminare
 import QuickLook
 import SFSafeSymbols
 import SwiftUI
@@ -14,29 +15,27 @@ struct DetailPaneView: View {
     @State private var lastTimelineRow: TimelineEvent.RowID?
 
     var body: some View {
-        Group {
+        LuminarePane {
             if store.isShowingFlatGallery {
-                grid(entries: store.flatTimelineEntries)
-                    .navigationTitle("All Screenshots")
-                    .safeAreaInset(edge: .bottom) {
-                        bottomBar()
-                    }
+                gallery(entries: store.flatTimelineEntries)
+            } else if store.isShowingTimelineGraph {
+                timelineGraph()
             } else if store.selectedSessionID != nil {
-                sessionDetail()
+                gallery(entries: store.windowTimelineEntries)
             } else {
-                Color.clear
-            }
-        }
-        .overlay(alignment: .center) {
-            if !store.isShowingFlatGallery && store.selectedSessionID == nil {
                 ContentUnavailableView(
                     "Choose a Session",
                     systemSymbol: .film,
                     description: Text("Windows and screenshots will appear here.")
                 )
             }
+        } header: {
+            if store.isShowingFlatGallery {
+                Text("All Screenshots").font(.title2.weight(.semibold))
+            } else if store.selectedSessionID != nil {
+                breadcrumbHeader()
+            }
         }
-        .background(.background)
         .onChange(of: store.selectedSessionID) {
             timelineAnchor = nil
             lastTimelineRow = nil
@@ -44,6 +43,7 @@ struct DetailPaneView: View {
         .overlay {
             if store.exportPhase == .preparing {
                 ExportPreparationView { store.send(.exportCancelButtonTapped) }
+                    .buttonStyle(.automatic)
             }
         }
         .quickLookPreview(
@@ -56,6 +56,7 @@ struct DetailPaneView: View {
                     status: status,
                     onCancel: { store.send(.exportCancelButtonTapped) }
                 )
+                .buttonStyle(.automatic)
             }
         }
     }
@@ -69,32 +70,18 @@ struct DetailPaneView: View {
         )
     }
 
-    /// Timeline graph or a window's grid, under a persistent breadcrumb.
-    private func sessionDetail() -> some View {
-        Group {
-            if store.isShowingTimelineGraph {
-                timelineGraph()
-            } else {
-                grid(entries: store.windowTimelineEntries)
-                    .id(store.frameQuery)
-                    .safeAreaInset(edge: .bottom) {
-                        bottomBar()
-                    }
-            }
-        }
-        .pinnedScrollHeader { breadcrumbHeader() }
-    }
-
     private func breadcrumbHeader() -> some View {
         HStack(spacing: 6) {
             if store.isShowingTimelineGraph {
-                Text("Timeline").fontWeight(.semibold)
+                Text("Timeline").font(.title2.weight(.semibold))
                 Spacer()
-                Button("View All Screenshots") {
+                Button {
                     lastTimelineRow = nil
                     store.send(.windowPickerSelectionChanged(.session))
+                } label: {
+                    Text("View All Screenshots").padding(.horizontal, 8)
                 }
-                .controlSize(.small)
+                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
                 .disabled(store.sessionTimeline?.lanes.contains { $0.screenshotCount > 0 } != true)
             } else {
                 Button("Timeline") {
@@ -114,8 +101,6 @@ struct DetailPaneView: View {
                 Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
     }
 
     private var separator: some View {
@@ -178,12 +163,12 @@ struct DetailPaneView: View {
                     store.send(.windowPickerSelectionChanged(.window(id: windowID)))
                 }
             }
-        } else {
-            Color.clear
+        } else if store.isLoading {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private func grid(entries: [CaptureTimelineEntry]) -> some View {
+    private func gallery(entries: [CaptureTimelineEntry]) -> some View {
         ScreenshotGrid(
             entries: entries,
             selectedIDs: $store.selectedScreenshotIDs.sending(\.screenshotSelectionChanged),
@@ -195,6 +180,8 @@ struct DetailPaneView: View {
             revealScreenshot: { store.send(.revealScreenshotInFinder($0)) },
             loadMore: { store.send(.loadMoreFramesRequested) }
         )
+        .id(store.frameQuery)
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar() }
     }
 
     private func bottomBar() -> some View {
@@ -210,7 +197,7 @@ struct DetailPaneView: View {
                 guard let selection = store.exportSelection else { return }
                 // A click through Finder can trigger this button without activating the app.
                 // Request focus here, not after a potentially long export preparation.
-                NSApp.activate(ignoringOtherApps: true)
+                NSApp.activate()
                 store.send(.exportSelectionRequested(selection))
             }
         )

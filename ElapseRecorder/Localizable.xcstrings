@@ -2143,6 +2143,22 @@
         }
       }
     },
+    "Hide Details" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide Details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起详情"
+          }
+        }
+      }
+    },
     "Higher Quality" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2365,6 +2381,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "随macOS启动"
+          }
+        }
+      }
+    },
+    "Library Actions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Library Actions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "资料库操作"
           }
         }
       }
@@ -3811,6 +3843,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示捕获时间"
+          }
+        }
+      }
+    },
+    "Show Details" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开详情"
           }
         }
       }

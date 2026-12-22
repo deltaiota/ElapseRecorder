@@ -1,54 +1,63 @@
 import ComposableArchitecture
+import Luminare
 import SFSafeSymbols
 import SwiftUI
 
 struct ViewerView: View {
-    @Bindable var store: StoreOf<ViewerFeature>
-
+    let store: StoreOf<ViewerFeature>
+    @Binding var showsDetail: Bool
     var captureConfiguration = CaptureConfiguration()
     var actions = Actions()
-
-    @State private var isShowingStorageManagement = false
+    @State private var refreshTrigger = 0
 
     var body: some View {
-        NavigationSplitView {
-            AppSidebarColumn(
-                store: store,
-                captureConfiguration: captureConfiguration,
-                actions: actions
-            )
-            .navigationSplitViewColumnWidth(min: 180, ideal: 225, max: 400)
-        } content: {
-            SessionListColumn(
-                store: store,
-                settingsContext: selectedAppContext,
-                actions: actions
-            )
-            .navigationSplitViewColumnWidth(min: 228, ideal: 275)
-        } detail: {
-            DetailPaneView(store: store)
-                .navigationSplitViewColumnWidth(min: 300, ideal: 500)
-        }
-        .navigationTitle("Elapse Recorder")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    store.send(.storageManagementPresented)
-                    isShowingStorageManagement = true
-                } label: {
-                    Label("Manage Storage", systemSymbol: .externaldrive)
+        let context = selectedAppContext
+        VStack(spacing: 0) {
+            LuminarePane {
+                SessionListColumn(store: store, showsDetail: $showsDetail)
+            } header: {
+                HStack(spacing: 8) {
+                    if let context {
+                        Text(InstalledAppIdentity(app: context.app).localizedName)
+                            .lineLimit(1)
+                    } else {
+                        Text("Sessions")
+                    }
+                    Spacer(minLength: 0)
+                    Button {
+                        actions.refresh()
+                        refreshTrigger += 1
+                    } label: {
+                        Image(systemSymbol: .arrowCounterclockwise)
+                            .symbolEffect(.rotate, options: .speed(8), value: refreshTrigger)
+                    }
+                    .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
+                    .accessibilityLabel("Refresh")
+                    .help("Refresh")
+                    detailToggle
                 }
-                .help("Manage storage")
-                .disabled(store.isExporting || store.storageOperation != nil)
+                .font(.title2.weight(.semibold))
+            }
+            if let context {
+                CaptureSettingsView(context: context, actions: actions)
+                    .id(context.app.id)
+                    .padding(12)
             }
         }
-        .sheet(isPresented: $isShowingStorageManagement) {
-            StorageManagementView(store: store)
+    }
+
+    private var detailToggle: some View {
+        let title: LocalizedStringKey = showsDetail ? "Hide Details" : "Show Details"
+        return Button {
+            showsDetail.toggle()
+        } label: {
+            Image(systemSymbol: .sidebarRight)
         }
-        .alert(Text(store.errorMessage ?? ""), isPresented: Binding(
-            get: { store.errorMessage != nil && !isShowingStorageManagement },
-            set: { if !$0 { store.send(.errorDismissed) } }
-        )) {}
+        .buttonStyle(.luminare(tinted: showsDetail))
+        .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
+        .accessibilityLabel(title)
+        .help(title)
+        .disabled(store.isExporting || (!showsDetail && store.sessionListSelection == nil))
     }
 
     /// The selected app, resolved from captured apps or synthesized from a whitelist entry
@@ -152,6 +161,7 @@ extension ViewerView {
     }
 
     struct Actions {
+        var refresh: () -> Void = {}
         var whitelistApps: ([WhitelistedAppConfig]) -> Void = { _ in }
         var setCaptureState: (AppCaptureSummary, Bool) -> Void = { _, _ in }
         var setCaptureInterval: (AppCaptureSummary, TimeInterval) -> Void = { _, _ in }
@@ -174,8 +184,10 @@ extension ViewerView {
 }
 
 #Preview {
-    ViewerView(store: .init(initialState: ViewerFeature.State()) {
-        ViewerFeature()
-    })
-    .frame(width: 1080, height: 720)
+    LuminareView {
+        ViewerView(store: .init(initialState: ViewerFeature.State()) {
+            ViewerFeature()
+        }, showsDetail: .constant(false))
+    }
+    .frame(width: 350, height: 660)
 }

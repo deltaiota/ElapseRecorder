@@ -1,4 +1,5 @@
 import ComposableArchitecture
+import Luminare
 import SFSafeSymbols
 import SwiftUI
 
@@ -13,24 +14,23 @@ struct AppSidebarColumn: View {
     @State private var appPendingDeletion: AppCaptureSummary?
 
     var body: some View {
+        let (whitelisted, stale) = appRows
         List(selection: $store.selectedBundleIdentifier.sending(\.appSelected)) {
-            if !whitelistedApps.isEmpty {
+            if !whitelisted.isEmpty {
                 Section("Whitelist") {
-                    ForEach(whitelistedApps) { app in
-                        appRow(app, whitelistConfig: whitelistConfig(for: app.bundleIdentifier))
-                    }
+                    ForEach(whitelisted, content: appRow)
                 }
             }
 
-            if !staleApps.isEmpty {
+            if !stale.isEmpty {
                 Section("Stale") {
-                    ForEach(staleApps) { app in
-                        appRow(app, whitelistConfig: nil)
-                    }
+                    ForEach(stale, content: appRow)
                 }
             }
         }
-        .safeAreaInset(edge: .bottom) {
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             let button = Button {
                 isShowingApplicationSelection = true
             } label: {
@@ -41,7 +41,8 @@ struct AppSidebarColumn: View {
                 if #available(macOS 26.0, *) {
                     button.buttonStyle(.glassProminent)
                 } else {
-                    button.buttonStyle(.borderedProminent)
+                    button.buttonStyle(.luminare(tinted: true))
+                        .luminareContentSize(hasFixedHeight: true)
                 }
             }
             .controlSize(.extraLarge)
@@ -53,6 +54,7 @@ struct AppSidebarColumn: View {
                 defaultInterval: captureConfiguration.defaultCaptureInterval,
                 add: actions.whitelistApps
             ))
+            .buttonStyle(.automatic)
         }
         .confirmationDialog(
             Text("Delete All Captures"),
@@ -77,72 +79,58 @@ struct AppSidebarColumn: View {
         }
     }
 
-    @ViewBuilder
-    private func appRow(
-        _ app: AppCaptureSummary,
-        whitelistConfig: WhitelistedAppConfig?
-    ) -> some View {
-        let context = appRowContext(app, whitelistConfig: whitelistConfig)
+    private func appRow(_ context: AppSidebarRow.Model) -> some View {
+        AppSidebarRow(model: context)
+            .tag(context.id)
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                swipeButton(Text("Delete All Captures"), symbol: .trash, role: .destructive) {
+                    appPendingDeletion = context.app
+                }
+                .disabled(store.isExporting || store.storageOperation != nil)
 
-        AppSidebarRow(
-            model: .init(
-                app: context.app,
-                isWhitelisted: context.whitelistConfig != nil,
-                isRunning: context.isRunning,
-                isCapturing: context.isCapturing && !captureConfiguration.pausedBundleIdentifiers.contains(context.app.id),
-                unavailableReason: context.unavailableReason
-            )
-        )
-        .tag(context.app.bundleIdentifier)
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            swipeButton(Text("Delete All Captures"), symbol: .trash, role: .destructive) {
-                appPendingDeletion = context.app
-            }
-            .disabled(store.isExporting || store.storageOperation != nil)
+                if let action = context.command {
+                    swipeButton(Text(action.title), symbol: action.systemSymbol) {
+                        actions.perform(action, for: context.app)
+                    }
+                    .disabled(action == .startCapture && !context.isRunning)
+                    .tint(action.tint)
 
-            if let action = context.command {
-                swipeButton(Text(action.title), symbol: action.systemSymbol) {
-                    actions.perform(action, for: context.app)
-                }
-                .disabled(action == .startCapture && !context.isRunning)
-                .tint(action.tint)
-
-                swipeButton(Text("Remove \(context.app.displayName) from Whitelist"), symbol: .minusCircle) {
-                    actions.removeFromWhitelist(context.app)
-                }
-                .tint(.gray)
-            } else {
-                swipeButton(Text("Add \(context.app.displayName) to Whitelist"), symbol: .plusCircleFill) {
-                    actions.addToWhitelist(context.app)
-                }
-                .tint(.green)
-            }
-        }
-        .contextMenu {
-            if let action = context.command {
-                Button(action.title, systemSymbol: action.systemSymbol) {
-                    actions.perform(action, for: context.app)
-                }
-                .disabled(action == .startCapture && !context.isRunning)
-
-                Button("Remove \(context.app.displayName) from Whitelist", systemSymbol: .minusCircle) {
-                    actions.removeFromWhitelist(context.app)
-                }
-            } else {
-                Button("Add \(context.app.displayName) to Whitelist", systemSymbol: .plusCircle) {
-                    actions.addToWhitelist(context.app)
+                    swipeButton(Text("Remove \(context.app.displayName) from Whitelist"), symbol: .minusCircle) {
+                        actions.removeFromWhitelist(context.app)
+                    }
+                    .tint(.gray)
+                } else {
+                    swipeButton(Text("Add \(context.app.displayName) to Whitelist"), symbol: .plusCircleFill) {
+                        actions.addToWhitelist(context.app)
+                    }
+                    .tint(.green)
                 }
             }
+            .contextMenu {
+                if let action = context.command {
+                    Button(action.title, systemSymbol: action.systemSymbol) {
+                        actions.perform(action, for: context.app)
+                    }
+                    .disabled(action == .startCapture && !context.isRunning)
 
-            Divider()
+                    Button("Remove \(context.app.displayName) from Whitelist", systemSymbol: .minusCircle) {
+                        actions.removeFromWhitelist(context.app)
+                    }
+                } else {
+                    Button("Add \(context.app.displayName) to Whitelist", systemSymbol: .plusCircle) {
+                        actions.addToWhitelist(context.app)
+                    }
+                }
 
-            Button(role: .destructive) {
-                appPendingDeletion = context.app
-            } label: {
-                Label("Delete All Captures", systemSymbol: .trash)
+                Divider()
+
+                Button(role: .destructive) {
+                    appPendingDeletion = context.app
+                } label: {
+                    Label("Delete All Captures", systemSymbol: .trash)
+                }
+                .disabled(store.isExporting || store.storageOperation != nil)
             }
-            .disabled(store.isExporting || store.storageOperation != nil)
-        }
     }
 
     private func swipeButton(
@@ -155,77 +143,39 @@ struct AppSidebarColumn: View {
         .help(title)
     }
 
-    private func appRowContext(
-        _ app: AppCaptureSummary,
-        whitelistConfig: WhitelistedAppConfig?
-    ) -> AppRowContext {
-        AppRowContext(
-            app: app,
-            whitelistConfig: whitelistConfig,
-            isRunning: captureConfiguration.runningApplicationBundleIdentifiers.contains(app.bundleIdentifier),
-            isCapturing: captureConfiguration.hasSession(for: app.bundleIdentifier),
-            unavailableReason: captureConfiguration.unavailableReasonsByBundleIdentifier[app.bundleIdentifier]
-        )
-    }
-
-    // MARK: Derived app lists
-
-    private var whitelistedApps: [AppCaptureSummary] {
-        let capturedAppsByBundleIdentifier = Dictionary(
-            store.apps.map { ($0.bundleIdentifier, $0) },
-            uniquingKeysWith: { _, latest in latest }
-        )
-
-        return sortedApps(captureConfiguration.whitelistConfigs.map { config in
-            capturedAppsByBundleIdentifier[config.bundleIdentifier]
-                ?? AppCaptureSummary(
-                    bundleIdentifier: config.bundleIdentifier,
-                    displayName: config.displayName,
-                    sessionCount: 0,
-                    screenshotCount: 0,
-                    lastCapturedAt: nil
-                )
-        })
-    }
-
-    private var staleApps: [AppCaptureSummary] {
-        sortedApps(
-            store.apps.filter { !whitelistedBundleIdentifiers.contains($0.bundleIdentifier) }
-        )
-    }
-
     private var whitelistedBundleIdentifiers: Set<String> {
         Set(captureConfiguration.whitelistConfigs.map(\.bundleIdentifier))
     }
 
-    private func whitelistConfig(for bundleIdentifier: String) -> WhitelistedAppConfig? {
-        captureConfiguration.whitelistConfigs.first { $0.bundleIdentifier == bundleIdentifier }
+    private var appRows: (whitelisted: [AppSidebarRow.Model], stale: [AppSidebarRow.Model]) {
+        var captures = Dictionary(store.apps.lazy.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        var whitelisted = captureConfiguration.whitelistConfigs.map { config in
+            let app = captures.removeValue(forKey: config.id) ?? AppCaptureSummary(
+                bundleIdentifier: config.id, displayName: config.displayName,
+                sessionCount: 0, screenshotCount: 0, lastCapturedAt: nil
+            )
+            return rowModel(app, config: config)
+        }
+        var stale = captures.values.map { rowModel($0, config: nil) }
+        whitelisted.sort(by: orderedByName)
+        stale.sort(by: orderedByName)
+        return (whitelisted, stale)
     }
 
-    private func sortedApps(_ apps: [AppCaptureSummary]) -> [AppCaptureSummary] {
-        apps.sorted { lhs, rhs in
-            let lhsName = InstalledAppIdentity(app: lhs).localizedName
-            let rhsName = InstalledAppIdentity(app: rhs).localizedName
-            let comparison = lhsName.localizedStandardCompare(rhsName)
-            if comparison == .orderedSame {
-                return lhs.bundleIdentifier < rhs.bundleIdentifier
-            }
-            return comparison == .orderedAscending
-        }
+    private func rowModel(_ app: AppCaptureSummary, config: WhitelistedAppConfig?) -> AppSidebarRow.Model {
+        AppSidebarRow.Model(
+            app: app,
+            identity: InstalledAppIdentity(app: app),
+            command: config.map { ViewerView.CaptureCommand(config: $0, isCapturing: captureConfiguration.hasSession(for: app.id)) },
+            isRunning: captureConfiguration.runningApplicationBundleIdentifiers.contains(app.id),
+            isCapturing: captureConfiguration.activeCaptureBundleIdentifiers.contains(app.id),
+            unavailableReason: captureConfiguration.unavailableReasonsByBundleIdentifier[app.id]
+        )
     }
-}
 
-extension AppSidebarColumn {
-    private struct AppRowContext {
-        var app: AppCaptureSummary
-        var whitelistConfig: WhitelistedAppConfig?
-        var isRunning: Bool
-        var isCapturing: Bool
-        var unavailableReason: CaptureUnavailableReason?
-
-        var command: ViewerView.CaptureCommand? {
-            whitelistConfig.map { ViewerView.CaptureCommand(config: $0, isCapturing: isCapturing) }
-        }
+    private func orderedByName(_ lhs: AppSidebarRow.Model, _ rhs: AppSidebarRow.Model) -> Bool {
+        let comparison = lhs.identity.localizedName.localizedStandardCompare(rhs.identity.localizedName)
+        return comparison == .orderedSame ? lhs.id < rhs.id : comparison == .orderedAscending
     }
 }
 

@@ -1,3 +1,4 @@
+import Luminare
 import SFSafeSymbols
 import SwiftUI
 
@@ -16,16 +17,29 @@ struct CaptureSettingsView: View {
 
     var body: some View {
         if let config = context.whitelistConfig {
-            VStack(spacing: 10) {
+            LuminareSection {
                 intervalControl(config.captureInterval)
-                HStack(spacing: 8) {
-                    ViewThatFits(in: .horizontal) {
-                        modePicker(config, automatic: "Auto Capture", manual: "Manual Capture")
-                        modePicker(config, automatic: "Auto", manual: "Manual")
+                    .luminareRoundingBehavior(top: true)
+                LuminareButtonRow {
+                    LuminareCompactPicker(selection: Binding(
+                        get: { config.captureMode },
+                        set: { mode in
+                            if mode != config.captureMode { actions.setCaptureMode(context.app, mode) }
+                        }
+                    )) {
+                        ForEach(CaptureMode.allCases, id: \.self) { mode in
+                            (mode == .auto ? Text("Auto") : Text("Manual"))
+                                .accessibilityAddTraits(config.captureMode == mode ? .isSelected : [])
+                        }
                     }
-                    Spacer(minLength: 0)
+                    .luminareCompactPickerStyle(.segmented)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Capture Mode")
                     captureButton(config)
+                        .luminareContentSize(aspectRatio: 3, contentMode: .fit, hasFixedHeight: true)
                 }
+                .luminareContentSize(hasFixedHeight: true)
+                .luminareRoundingBehavior(bottom: true)
             }
         } else {
             Label("Whitelist this app to configure capture.", systemSymbol: .minusCircle)
@@ -40,54 +54,25 @@ struct CaptureSettingsView: View {
             get: { Int(interval) },
             set: { actions.setCaptureInterval(context.app, TimeInterval($0).sanitizedCaptureInterval) }
         )
-        let presets = Self.presetSeconds
-        let preset = Binding<Double>(
-            get: {
-                Double(presets.indices.min { abs(presets[$0] - interval) < abs(presets[$1] - interval) } ?? 0)
-            },
-            set: { actions.setCaptureInterval(context.app, presets[Int($0.rounded())]) }
+        // The track has useful presets, but typed values between them stay exact.
+        let preset = Binding<TimeInterval>(
+            get: { Self.presetSeconds.min { abs($0 - interval) < abs($1 - interval) } ?? 1 },
+            set: { actions.setCaptureInterval(context.app, $0) }
         )
-        return VStack(spacing: 5) {
-            HStack(spacing: 5) {
-                Text("Capture Interval")
-                    .font(.callout.weight(.medium))
-                Spacer(minLength: 0)
+        return LuminareSliderPicker("Capture Interval", Self.presetSeconds, selection: preset) { _ in
+            HStack(spacing: 4) {
                 TextField("Seconds", value: seconds, format: .number.grouping(.never))
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
                     .monospacedDigit()
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 48)
+                    .frame(width: 38)
                 Text("s", comment: "Time unit suffix for seconds")
                     .foregroundStyle(.secondary)
                 Stepper("Seconds", value: seconds, in: 1 ... 3600)
                     .labelsHidden()
                     .controlSize(.small)
             }
-            Slider(value: preset, in: 0 ... Double(presets.count - 1), step: 1) {
-                Text("Capture Interval")
-            } minimumValueLabel: {
-                Text("1s", comment: "A minimum capture interval of 1 second")
-            } maximumValueLabel: {
-                Text("1h", comment: "A maximum capture interval of 1 hour")
-            }
-            .labelsHidden()
-            .controlSize(.small)
-            .font(.caption)
-            .accessibilityValue(Text("\(seconds.wrappedValue) seconds"))
         }
-    }
-
-    private func modePicker(_ config: WhitelistedAppConfig, automatic: LocalizedStringKey, manual: LocalizedStringKey) -> some View {
-        Picker("Capture Mode", selection: Binding(
-            get: { config.captureMode },
-            set: { actions.setCaptureMode(context.app, $0) }
-        )) {
-            Text(automatic).tag(CaptureMode.auto)
-            Text(manual).tag(CaptureMode.manual)
-        }
-        .pickerStyle(.menu)
-        .labelsHidden()
-        .fixedSize()
+        .accessibilityValue(Text("\(seconds.wrappedValue) seconds"))
     }
 
     private func captureButton(_ config: WhitelistedAppConfig) -> some View {
@@ -102,10 +87,8 @@ struct CaptureSettingsView: View {
                     .foregroundStyle(command == .resumeAuto ? Color.accentColor : command.tint)
                     .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
             }
-            .frame(minWidth: 66)
         }
-        .buttonStyle(.bordered)
-        .fixedSize()
+        .accessibilityLabel(command.title)
         .disabled(config.captureMode == .manual && !context.isRunning)
         .help(command.title)
         .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: command)
@@ -125,5 +108,5 @@ struct CaptureSettingsView: View {
         actions: ViewerView.Actions()
     )
     .padding(12)
-    .frame(width: 275)
+    .frame(width: 350)
 }

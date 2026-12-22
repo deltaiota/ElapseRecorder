@@ -53,8 +53,8 @@ struct TimelineGraphView: View {
                 }
                 .scrollTargetLayout()
             }
+            .contentMargins(.top, 14, for: .scrollContent)
             .scrollPosition(id: $scrollAnchor, anchor: .top)
-            .background(.background)
         }
     }
 }

@@ -60,6 +60,8 @@ struct ScreenshotGrid: View {
             .focusable()
             .focusEffectDisabled()
             .focused($isFocused)
+            // A session can open straight into a grid while the user is arrowing through the list.
+            .defaultFocus($isFocused, true)
             .onKeyPress(.space) {
                 openQuickLookForSelection()
                 return .handled
@@ -85,7 +87,6 @@ struct ScreenshotGrid: View {
                     DispatchQueue.main.async { isFocused = true }
                 }
             }
-            .onAppear { isFocused = true }
             .overlay {
                 if displayedEntries.isEmpty {
                     ContentUnavailableView(

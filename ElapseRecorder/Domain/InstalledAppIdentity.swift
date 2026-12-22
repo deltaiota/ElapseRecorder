@@ -6,7 +6,7 @@ struct InstalledAppIdentity {
     let localizedName: String
     let recordedName: String
     let appURL: URL?
-    let icon: NSImage?
+    var icon: NSImage? { Self.icon(appURL: appURL) }
 
     init(app: AppCaptureSummary) {
         self.init(bundleIdentifier: app.bundleIdentifier, recordedName: app.displayName)
@@ -19,7 +19,6 @@ struct InstalledAppIdentity {
         self.recordedName = recordedName
         self.appURL = appURL
         localizedName = Self.localizedName(appURL: appURL) ?? recordedName
-        icon = Self.icon(appURL: appURL)
     }
 
     nonisolated static func localizedName(appURL: URL?) -> String? {

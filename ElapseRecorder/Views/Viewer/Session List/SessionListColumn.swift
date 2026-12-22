@@ -3,23 +3,32 @@ import SFSafeSymbols
 import SwiftUI
 import TranslateKit
 
-/// Content column: the session list for the selected app (live sessions pinned, ended
-/// sessions grouped by day) with the capture-settings inspector pinned to the bottom.
+/// Live sessions stay pinned above the collapsible day sections.
 struct SessionListColumn: View {
-    @Bindable var store: StoreOf<ViewerFeature>
-    var settingsContext: CaptureSettingsView.Context?
-    var actions: ViewerView.Actions
+    let store: StoreOf<ViewerFeature>
+    @Binding var showsDetail: Bool
 
     @State private var collapsedSessionDaySections: [SessionDaySection.ID] = []
     @State private var sessionPendingDeletion: CaptureSessionSummary?
 
-    private var isAppSelected: Bool {
-        settingsContext != nil
+    /// Hide only the highlight on collapse. Picking the same row must reopen the
+    /// existing gallery rather than reloading page one and clearing its selection.
+    private var selection: Binding<ViewerFeature.State.SessionListSelection?> {
+        Binding(
+            get: { showsDetail ? store.sessionListSelection : nil },
+            set: { selection in
+                guard showsDetail || selection != nil else { return }
+                if selection != store.sessionListSelection {
+                    store.send(.sessionListSelectionChanged(selection))
+                }
+                if selection != nil { showsDetail = true }
+            }
+        )
     }
 
     var body: some View {
-        List(selection: $store.sessionListSelection.sending(\.sessionListSelectionChanged)) {
-            if isAppSelected {
+        List(selection: selection) {
+            if store.selectedBundleIdentifier != nil {
                 Label("All Screenshots", systemSymbol: .photoStack)
                     .tag(ViewerFeature.State.SessionListSelection.flat)
                     .listRowSeparator(.hidden)
@@ -50,20 +59,9 @@ struct SessionListColumn: View {
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
-        .safeAreaInset(edge: .bottom) {
-            if let settingsContext {
-                VStack(spacing: 0) {
-                    Divider()
-
-                    CaptureSettingsView(context: settingsContext, actions: actions)
-                        .id(settingsContext.app.id)
-                        .padding(12)
-                }
-                .background(.windowBackground)
-            }
-        }
+        .contentMargins(.top, 14, for: .scrollContent)
         .overlay(alignment: .center) {
-            if !isAppSelected {
+            if store.selectedBundleIdentifier == nil {
                 ContentUnavailableView(
                     "Choose an App",
                     systemSymbol: .appDashed,
@@ -71,7 +69,6 @@ struct SessionListColumn: View {
                 )
             }
         }
-        .background(.windowBackground)
         .confirmationDialog(
             Text("Delete Session"),
             isPresented: Binding(
@@ -252,13 +249,7 @@ struct SessionListColumn: View {
         ) {
             ViewerFeature()
         },
-        settingsContext: CaptureSettingsView.Context(
-            app: AppCaptureSummary(bundleIdentifier: "com.apple.TextEdit", displayName: "TextEdit", sessionCount: 2, screenshotCount: 52, lastCapturedAt: .now),
-            whitelistConfig: WhitelistedAppConfig(bundleIdentifier: "com.apple.TextEdit", displayName: "TextEdit", captureInterval: 5, isEnabled: true),
-            isRunning: true,
-            isCapturing: true
-        ),
-        actions: ViewerView.Actions()
+        showsDetail: .constant(true)
     )
     .frame(width: 300, height: 640)
 }

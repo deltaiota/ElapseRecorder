@@ -11,10 +11,8 @@ import TranslateKit
 
 struct MenuBarView: View {
     @Bindable var store: StoreOf<AppFeature>
-    let libraryWindowID: String
     let updater: SPUUpdater
 
-    @Environment(\.openWindow) private var openWindow
     @Default(.captureImageFormat) private var selectedImageFormat
     @Default(.captureHEICQuality) private var selectedHEICQuality
 
@@ -33,8 +31,7 @@ struct MenuBarView: View {
 
         Section(captureCountTitle) {
             Button("Show Library", systemSymbol: .rectangleStack) {
-                openWindow(id: libraryWindowID)
-                NSApp.activate(ignoringOtherApps: true)
+                LibraryWindowController.show(store: store)
             }
             .keyboardShortcut("l")
 

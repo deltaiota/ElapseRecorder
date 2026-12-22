@@ -1,81 +1,92 @@
 import ComposableArchitecture
 import Foundation
-import IssueReporting
+import Luminare
 import SFSafeSymbols
 import SwiftUI
 import TranslateKit
 
 struct AppView: View {
-    @Bindable var store: StoreOf<AppFeature>
+    let store: StoreOf<AppFeature>
+    @Binding var showsDetail: Bool
+    @Environment(\.luminareTitleBarHeight) private var titleBarHeight
     @State private var isShowingDiagnosticsPopover = false
     @State private var isShowingRecordingPermissionHint = false
-    @State private var refreshButtonAnimationTrigger: Int = 0
+    @State private var isShowingStorageManagement = false
 
     var body: some View {
+        let viewer = store.scope(state: \.viewer, action: \.viewer)
         let configuration = viewerCaptureConfiguration
-        ViewerView(
-            store: store.scope(
-                state: \.viewer,
-                action: \.viewer
-            ),
-            captureConfiguration: configuration,
-            actions: viewerActions
-        )
-        .navigationSubtitle(String(localized: "Capturing \(configuration.activeCaptureBundleIdentifiers.count) Apps"))
-        .toolbar {
-            ToolbarItemGroup(placement: .navigation) {
-                screenRecordingStatus()
+        let actions = viewerActions
+        LuminareDividedStack {
+            VStack(spacing: 0) {
+                libraryActions
+                AppSidebarColumn(store: viewer, captureConfiguration: configuration, actions: actions)
             }
+            .frame(width: 230)
+            .luminareBackground()
 
-            ToolbarItemGroup(placement: .primaryAction) {
-                diagnosticsPopoverButton()
-                refreshButton()
-                revealCapturesButton()
-            }
+            ViewerView(store: viewer, showsDetail: $showsDetail, captureConfiguration: configuration, actions: actions)
         }
-        .onAppear {
-            updateRecordingPermissionHint(for: store.captureEngine.permissionStatus)
+        .sheet(isPresented: $isShowingStorageManagement) {
+            StorageManagementView(store: viewer)
+                .buttonStyle(.automatic)
         }
-        .onChange(of: store.captureEngine.permissionStatus) { _, permissionStatus in
-            updateRecordingPermissionHint(for: permissionStatus)
-        }
+        .alert(Text(viewer.errorMessage ?? ""), isPresented: Binding(
+            get: { viewer.errorMessage != nil && !isShowingStorageManagement },
+            set: { if !$0 { viewer.send(.errorDismissed) } }
+        )) {}
     }
 
-    private func screenRecordingStatus() -> some View {
-        Button {
-            if store.captureEngine.permissionStatus == .denied {
-                isShowingRecordingPermissionHint = true
-            } else {
-                store.send(.requestCapturePermissionButtonTapped)
-            }
-        } label: {
-            HStack(spacing: -8) {
-                Image(systemSymbol: .recordCircle)
-                    .foregroundStyle(.red)
-                    .zIndex(-1)
-
-                Group {
-                    switch store.captureEngine.permissionStatus {
-                    case .authorized:
-                        Label("Screen Recording Ready", systemSymbol: .checkmarkSealFill)
-                            .foregroundStyle(.green)
-
-                    case .notDetermined:
-                        Label("Request Screen Recording Permission", systemSymbol: .questionmarkCircleFill)
-                            .foregroundStyle(.yellow)
-
-                    case .denied:
-                        Label("Request Screen Recording Permission", systemSymbol: .exclamationmarkTriangleFill)
-                            .foregroundStyle(.red)
+    private var libraryActions: some View {
+        HStack(spacing: 10) {
+            Spacer()
+            if store.captureEngine.permissionStatus != .authorized {
+                Button {
+                    if store.captureEngine.permissionStatus == .denied {
+                        isShowingRecordingPermissionHint = true
+                    } else {
+                        store.send(.requestCapturePermissionButtonTapped)
                     }
+                } label: {
+                    Image(systemSymbol: .exclamationmarkTriangleFill)
+                        .foregroundStyle(.orange)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Request Screen Recording Permission")
+                .help("Request Screen Recording Permission")
+                .luminarePopover(isPresented: $isShowingRecordingPermissionHint) {
+                    recordingPermissionHint()
                 }
             }
+
+            Menu {
+                Button("Manage Storage", systemSymbol: .externaldrive) {
+                    store.send(.viewer(.storageManagementPresented))
+                    isShowingStorageManagement = true
+                }
+                .disabled(store.viewer.isExporting || store.viewer.storageOperation != nil)
+                Button("Reveal Captures", systemSymbol: .folder) {
+                    store.send(.revealCaptureRootButtonTapped)
+                }
+                Divider()
+                Button(diagnosticsButtonTitle, systemSymbol: .stethoscope) {
+                    isShowingDiagnosticsPopover = true
+                }
+            } label: {
+                Label("Library Actions", systemSymbol: .ellipsisCircle)
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.luminareIcon(isActive: isShowingDiagnosticsPopover))
+            .help("Library Actions")
+            .luminarePopover(isPresented: $isShowingDiagnosticsPopover) {
+                diagnosticsPopover()
+            }
         }
-        .background(.selection.secondary, in: .buttonBorder)
-        .popover(isPresented: $isShowingRecordingPermissionHint, arrowEdge: .bottom) {
-            recordingPermissionHint()
-        }
-        .disabled(store.captureEngine.permissionStatus == .authorized)
+        .padding(.trailing, 16)
+        .frame(height: titleBarHeight)
     }
 
     private func recordingPermissionHint() -> some View {
@@ -105,17 +116,6 @@ struct AppView: View {
         }
         .padding(12)
         .frame(width: Self.recordingPermissionHintWidth, alignment: .leading)
-    }
-
-    private func diagnosticsPopoverButton() -> some View {
-        Button {
-            isShowingDiagnosticsPopover.toggle()
-        } label: {
-            Label(diagnosticsButtonTitle, systemSymbol: .stethoscope)
-        }
-        .popover(isPresented: $isShowingDiagnosticsPopover, arrowEdge: .bottom) {
-            diagnosticsPopover()
-        }
     }
 
     private func diagnosticsPopover() -> some View {
@@ -247,23 +247,6 @@ struct AppView: View {
         }
     }
 
-    private func refreshButton() -> some View {
-        Button("Refresh", systemSymbol: .arrowCounterclockwise) {
-            store.send(.refreshViewerButtonTapped)
-            store.send(.refreshRunningApplicationsButtonTapped)
-            refreshButtonAnimationTrigger += 1
-        }
-        .symbolEffect(.rotate, options: .speed(8), value: refreshButtonAnimationTrigger)
-    }
-
-    private func revealCapturesButton() -> some View {
-        Button {
-            store.send(.revealCaptureRootButtonTapped)
-        } label: {
-            Label("Reveal Captures", systemSymbol: .folder)
-        }
-    }
-
     private var activeCaptureSessions: [CaptureEngineFeature.State.ActiveSession] {
         store.captureEngine.activeSessions.values
             .filter { $0.pauseReason == nil }
@@ -287,6 +270,10 @@ struct AppView: View {
 
     private var viewerActions: ViewerView.Actions {
         ViewerView.Actions(
+            refresh: {
+                store.send(.refreshViewerButtonTapped)
+                store.send(.refreshRunningApplicationsButtonTapped)
+            },
             whitelistApps: { configs in
                 store.send(.addWhitelistConfigsButtonTapped(configs))
             },
@@ -345,21 +332,14 @@ struct AppView: View {
         }
     }
 
-    private func updateRecordingPermissionHint(for permissionStatus: CapturePermissionStatus) {
-        // Only auto-present the hint when permission is explicitly denied (the case that
-        // needs a trip to System Settings). The initial startup status is `.notDetermined`
-        // and resolves asynchronously to `.authorized`; treating that transient state as
-        // "show the hint" made the popover flash for a tick on every launch. `.notDetermined`
-        // is still surfaced by the always-visible toolbar button.
-        isShowingRecordingPermissionHint = permissionStatus == .denied
-    }
-
     private static let recordingPermissionHintWidth: CGFloat = 300
 }
 
 #Preview {
-    AppView(store: .init(initialState: AppFeature.State()) {
-        AppFeature()
-    })
-    .frame(width: 1080, height: 720)
+    LuminareView {
+        AppView(store: .init(initialState: AppFeature.State()) {
+            AppFeature()
+        }, showsDetail: .constant(false))
+    }
+    .frame(width: 580, height: 660)
 }

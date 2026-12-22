@@ -43,36 +43,25 @@ struct ElapseRecorderApp: App {
     }
 
     var body: some Scene {
-        Window("Elapse Recorder", id: Self.libraryWindowID) {
-            ContentView(store: store)
-                .background(LibraryWindowAnchor().allowsHitTesting(false))
+        Window("About Elapse Recorder", id: Self.aboutWindowID) {
+            AboutView()
         }
         .defaultLaunchBehavior(.suppressed)
+        .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
+        .defaultPosition(.center)
         .commands {
             CommandGroup(replacing: .appInfo) {
                 AboutMenuButton()
             }
         }
 
-        Window("About Elapse Recorder", id: Self.aboutWindowID) {
-            AboutView()
-        }
-        .windowResizability(.contentSize)
-        .restorationBehavior(.disabled)
-        .defaultPosition(.center)
-
         MenuBarExtra("Elapse Recorder", systemImage: "record.circle") {
-            MenuBarView(
-                store: store,
-                libraryWindowID: Self.libraryWindowID,
-                updater: updaterController.updater
-            )
+            MenuBarView(store: store, updater: updaterController.updater)
         }
         .menuBarExtraStyle(.menu)
     }
 
-    private static let libraryWindowID = "library"
     private static var isTesting: Bool {
         NSClassFromString("XCTestCase") != nil
             || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -86,19 +75,6 @@ struct ElapseRecorderApp: App {
     static let aboutWindowID = "about"
 }
 
-/// The library is a singleton. After Finder reveals an export, the only other visible
-/// app window may be the status item, so the next sheet must not rely on key-window order.
-struct LibraryWindowAnchor: NSViewRepresentable {
-    private weak static var view: NSView?
-    static var window: NSWindow? { view?.window }
-
-    func makeNSView(context _: Context) -> NSView { NSView() }
-
-    func updateNSView(_ view: NSView, context _: Context) {
-        Self.view = view
-    }
-}
-
 /// Native SwiftUI action shared by the standard App menu and the menu-bar menu.
 struct AboutMenuButton: View {
     @Environment(\.openWindow) private var openWindow
@@ -108,7 +84,7 @@ struct AboutMenuButton: View {
 
     var body: some View {
         Button("About \(appName)") {
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             openWindow(id: ElapseRecorderApp.aboutWindowID)
         }
     }

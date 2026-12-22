@@ -74,7 +74,8 @@ extension ExportPanelClient: DependencyKey {
 
     @MainActor
     private static func present(suggestedName: String, frameHashes: [UInt64], isSelection: Bool) async -> ExportSelection? {
-        guard !Task.isCancelled, let window = LibraryWindowAnchor.window, window.isVisible else { return nil }
+        // Finder may be frontmost after the last export. Never attach to an arbitrary key window.
+        guard !Task.isCancelled, let window = LibraryWindowController.current?.window, window.isVisible else { return nil }
         let panel = NSSavePanel()
         let model = ExportAccessoryModel(frameHashes: frameHashes, isSelection: isSelection, preset: Defaults[.lastExportPreset])
 

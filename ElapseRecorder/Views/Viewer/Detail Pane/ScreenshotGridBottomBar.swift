@@ -1,3 +1,4 @@
+import Luminare
 import SFSafeSymbols
 import SwiftUI
 
@@ -49,9 +50,12 @@ struct ScreenshotGridBottomBar: View {
     }
 
     private var exportButton: some View {
-        Button(exportTitle, action: onExport)
-            .fixedSize()
-            .disabled(isExportDisabled)
+        Button(action: onExport) {
+            Text(exportTitle).padding(.horizontal, 10)
+        }
+        .buttonStyle(.luminare(tinted: true))
+        .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
+        .disabled(isExportDisabled)
     }
 
     private var exportTitle: String {
@@ -71,8 +75,7 @@ struct ScreenshotGridBottomBar: View {
                         .imageScale(.small)
                         .symbolEffect(.bounce, value: shrinkAnimationTrigger)
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .buttonStyle(.luminareIcon)
                 .keyboardShortcut("-", modifiers: .command)
                 .disabled(gridItemSize.isAtMinimum)
                 .accessibilityLabel("Smaller thumbnails")
@@ -96,8 +99,7 @@ struct ScreenshotGridBottomBar: View {
                         .imageScale(.large)
                         .symbolEffect(.bounce, value: growAnimationTrigger)
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .buttonStyle(.luminareIcon)
                 .keyboardShortcut("=", modifiers: .command)
                 .disabled(gridItemSize.isAtMaximum)
                 .accessibilityLabel("Larger thumbnails")
@@ -120,7 +122,7 @@ struct ScreenshotGridBottomBar: View {
                     .labelStyle(.iconOnly)
                     .symbolEffect(.wiggle.byLayer, value: latestAnimationTrigger)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.luminareIcon)
             .help("Jump to latest")
         }
     }

@@ -1,4 +1,5 @@
 import ComposableArchitecture
+import Luminare
 import SFSafeSymbols
 import SwiftUI
 import TranslateKit
@@ -6,62 +7,36 @@ import TranslateKit
 /// Live sessions stay pinned above the collapsible day sections.
 struct SessionListColumn: View {
     let store: StoreOf<ViewerFeature>
-    @Binding var showsDetail: Bool
 
     @State private var collapsedSessionDaySections: [SessionDaySection.ID] = []
     @State private var sessionPendingDeletion: CaptureSessionSummary?
 
-    /// Hide only the highlight on collapse. Picking the same row must reopen the
-    /// existing gallery rather than reloading page one and clearing its selection.
-    private var selection: Binding<ViewerFeature.State.SessionListSelection?> {
-        Binding(
-            get: { showsDetail ? store.sessionListSelection : nil },
-            set: { selection in
-                guard showsDetail || selection != nil else { return }
-                if selection != store.sessionListSelection {
-                    store.send(.sessionListSelectionChanged(selection))
-                }
-                if selection != nil { showsDetail = true }
-            }
-        )
-    }
-
     var body: some View {
-        List(selection: selection) {
-            if store.selectedBundleIdentifier != nil {
-                Label("All Screenshots", systemSymbol: .photoStack)
-                    .tag(ViewerFeature.State.SessionListSelection.flat)
-                    .listRowSeparator(.hidden)
+        Group {
+            if let app = store.selectedBundleIdentifier {
+                VStack(spacing: 12) {
+                    Button {
+                        if !store.isShowingFlatGallery { store.send(.sessionListSelectionChanged(.flat)) }
+                    } label: {
+                        Label("All Screenshots", systemSymbol: .photoStack)
+                    }
+                    .buttonStyle(.luminare(tinted: store.isShowingFlatGallery))
+                    .luminareContentSize(hasFixedHeight: true)
+                    .accessibilityAddTraits(store.isShowingFlatGallery ? .isSelected : [])
 
-                if store.isLoadingSessions {
-                    ProgressView("Loading sessions…")
-                        .controlSize(.small)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .selectionDisabled()
-                }
-
-                ForEach(activeSessions) { session in
-                    sessionRow(session, isRecording: true)
-                }
-
-                ForEach(sessionDaySections) { section in
-                    Section(isExpanded: $collapsedSessionDaySections[contains: section.id].negate()) {
-                        ForEach(section.sessions) { session in
-                            sessionRow(session, isRecording: false)
-                        }
-                    } header: {
-                        Text(section.day, format: .dateTime.year().month().day())
+                    if store.isLoadingSessions {
+                        ProgressView("Loading sessions…")
+                            .controlSize(.small)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 12)
+                    } else if !store.sessions.isEmpty {
+                        sessionList.id(app)
                     }
                 }
-            }
-        }
-        .listStyle(.sidebar)
-        .scrollContentBackground(.hidden)
-        .contentMargins(.top, 14, for: .scrollContent)
-        .overlay(alignment: .center) {
-            if store.selectedBundleIdentifier == nil {
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.horizontal, 12)
+                .padding(.top, 16)
+            } else {
                 ContentUnavailableView(
                     "Choose an App",
                     systemSymbol: .appDashed,
@@ -88,6 +63,49 @@ struct SessionListColumn: View {
         }
     }
 
+    private var sessionList: some View {
+        LuminareSection {
+            LibraryList(rows: rows, selection: store.selectedSessionID) { session in
+                if let session {
+                    store.send(.sessionListSelectionChanged(.session(id: session.id)))
+                } else if store.selectedSessionID != nil {
+                    store.send(.sessionListSelectionChanged(nil))
+                }
+            } row: { session in
+                sessionRow(session, isRecording: session.endedAt == nil)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+            } header: { day in
+                let expanded = $collapsedSessionDaySections[contains: day].negate()
+                Button {
+                    expanded.wrappedValue.toggle()
+                } label: {
+                    HStack {
+                        Text(day, format: .dateTime.year().month().day())
+                        Spacer()
+                        Image(systemSymbol: expanded.wrappedValue ? .chevronDown : .chevronRight)
+                            .imageScale(.small)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+            .luminareListItemHeight(46)
+            .luminareListFixedHeight(until: nil)
+        }
+    }
+
+    private var rows: [LibraryRow<Date, CaptureSessionSummary>] {
+        var rows: [LibraryRow<Date, CaptureSessionSummary>] = activeSessions.map { .item($0) }
+        for section in sessionDaySections {
+            rows.append(.heading(section.day))
+            if !collapsedSessionDaySections.contains(section.day) {
+                rows.append(contentsOf: section.sessions.lazy.map { .item($0) })
+            }
+        }
+        return rows
+    }
+
     @ViewBuilder
     private func sessionRow(_ session: CaptureSessionSummary, isRecording: Bool) -> some View {
         let label = Label {
@@ -106,7 +124,6 @@ struct SessionListColumn: View {
                 .foregroundStyle(sessionIconStyle(session, isRecording: isRecording))
                 .symbolEffect(.pulse, options: .repeating, isActive: isRecording)
         }
-        .tag(ViewerFeature.State.SessionListSelection.session(id: session.id))
 
         // A recording session can't be deleted while it's open, so only ended sessions
         // expose delete actions.
@@ -248,8 +265,7 @@ struct SessionListColumn: View {
             }()
         ) {
             ViewerFeature()
-        },
-        showsDetail: .constant(true)
+        }
     )
     .frame(width: 300, height: 640)
 }

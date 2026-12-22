@@ -132,7 +132,7 @@ extension ViewerFeature.State {
         guard selectedSessionID == record.sessionID else { return }
 
         let entry = CaptureTimelineEntry.unavailable(record)
-        if !isShowingTimelineGraph, selectedSegment == nil {
+        if windowPickerSelection != nil, selectedSegment == nil {
             Self.upsert(entry, in: &windowTimelineEntries)
         }
         if var timeline = sessionTimeline, timeline.sessionID == record.sessionID {

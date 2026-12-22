@@ -1,4 +1,5 @@
 import AppKit
+import Luminare
 import SFSafeSymbols
 import SwiftUI
 import UniformTypeIdentifiers
@@ -10,15 +11,16 @@ struct ApplicationSelectionSheet: View {
     }
 
     let source: Source
-    @Environment(\.dismiss) private var dismiss
+    @Binding private var isPresented: Bool
     @State private var model: ApplicationSelectionModel
     @State private var focusedID: String?
     @State private var catalog = ApplicationCatalog()
     @State private var isImporting = false
     @State private var importError: String?
 
-    init(source: Source) {
+    init(source: Source, isPresented: Binding<Bool>) {
         self.source = source
+        _isPresented = isPresented
         switch source {
         case .whitelist:
             _model = State(initialValue: ApplicationSelectionModel())
@@ -28,44 +30,54 @@ struct ApplicationSelectionSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if model.visibleGroups.isEmpty {
-                    emptyResults.frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    table
-                }
-                Divider()
-                selectionBar
-            }
-            .navigationTitle(isAdding ? Text("Whitelist Applications") : Text("Select Apps"))
-            .toolbar {
-                ToolbarItem {
-                    HStack(spacing: 8) {
-                        searchField
-                        if isAdding {
-                            Button("Refresh", systemSymbol: .arrowCounterclockwise) { refreshRunning() }
-                                .help("Refresh")
-                            Button("Choose App Files…", systemSymbol: .folderBadgePlus) { isImporting = true }
-                                .help("Choose App Files…")
-                        }
+        VStack(spacing: 0) {
+            LuminarePane {
+                LuminareSection {
+                    if model.visibleGroups.isEmpty {
+                        emptyResults.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        if !isAdding { columnTitles }
+                        applicationList
                     }
-                    .labelStyle(.iconOnly)
+                    selectionBar
                 }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .keyboardShortcut(.cancelAction)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(action: confirm) {
-                        if isAdding { Text("Add to Whitelist") } else { Text("Done") }
+                .padding([.horizontal, .top], 16)
+            } header: {
+                HStack(spacing: 10) {
+                    (isAdding ? Text("Whitelist Applications") : Text("Select Apps"))
+                        .font(.title2.weight(.semibold))
+                    Spacer()
+                    if isAdding {
+                        Button("Refresh", systemSymbol: .arrowCounterclockwise) { refreshRunning() }
+                            .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
+                            .help("Refresh")
+                        Button("Choose App Files…", systemSymbol: .folderBadgePlus) { isImporting = true }
+                            .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
+                            .help("Choose App Files…")
                     }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(isAdding && model.selection.isEmpty)
                 }
+                .labelStyle(.iconOnly)
             }
+
+            HStack(spacing: 8) {
+                searchField
+                Spacer(minLength: 0)
+                Button { isPresented = false } label: {
+                    Text("Cancel").padding(.horizontal, 12)
+                }
+                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
+                .keyboardShortcut(.cancelAction)
+                Button(action: confirm) {
+                    (isAdding ? Text("Add to Whitelist") : Text("Done")).padding(.horizontal, 12)
+                }
+                .buttonStyle(.luminare(tinted: true))
+                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
+                .keyboardShortcut(.defaultAction)
+                .disabled(isAdding && model.selection.isEmpty)
+            }
+            .padding(16)
         }
-        .frame(width: 560, height: isAdding ? 480 : 390)
+        .frame(width: 560, height: isAdding ? 500 : 430)
         .onChange(of: captures, initial: true) {
             if let captures { model.updateCaptures(captures) }
         }
@@ -92,46 +104,47 @@ struct ApplicationSelectionSheet: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(width: isAdding ? 200 : 265)
             .background {
-                // Let only the glass deform, not the field editor or its toolbar slot.
+                // Let only the glass deform, not the field editor or its layout slot.
                 if #available(macOS 26.0, *) {
                     Color.clear.glassEffect(.regular.interactive())
                 }
             }
     }
 
-    private var table: some View {
-        Table(of: ApplicationSelectionModel.Item.self, selection: $focusedID) {
-            TableColumn("Apps") { item in
-                applicationRow(item)
-            }
-            .width(min: 180, ideal: 235)
-            if !isAdding {
-                TableColumn("Sessions") { item in
-                    if let capture = model.captureSummaries[item.id] { metric(capture.sessionCount.formatted()) }
-                }
-                .width(62)
-                TableColumn("Screenshots") { item in
-                    if let capture = model.captureSummaries[item.id] { metric(capture.screenshotCount.formatted()) }
-                }
-                .width(86)
-                TableColumn("Disk Space") { item in
-                    if let capture = model.captureSummaries[item.id] { metric(capture.sizeBytes.formatted(.byteCount(style: .file))) }
-                }
-                .width(86)
-            }
-        } rows: {
-            ForEach(model.visibleGroups) { group in
-                if let title = group.id.title {
-                    Section(title) {
-                        ForEach(group.items) { TableRow($0) }
-                    }
-                } else {
-                    ForEach(group.items) { TableRow($0) }
-                }
-            }
+    private var columnTitles: some View {
+        HStack(spacing: 8) {
+            Text("Apps")
+            Spacer()
+            metrics(for: nil)
         }
-        .tableColumnHeaders(isAdding ? .hidden : .visible)
-        .environment(\.defaultMinListRowHeight, 46)
+        .padding(.horizontal, 8)
+        .frame(minHeight: 26)
+        .fontWeight(.medium)
+        .foregroundStyle(.secondary)
+    }
+
+    private var rows: [LibraryRow<ApplicationSelectionModel.Group.Origin, ApplicationSelectionModel.Item>] {
+        var rows: [LibraryRow<ApplicationSelectionModel.Group.Origin, ApplicationSelectionModel.Item>] = []
+        for group in model.visibleGroups {
+            if group.id.title != nil { rows.append(.heading(group.id)) }
+            rows.append(contentsOf: group.items.lazy.map { .item($0, selectable: model.selectableIDs.contains($0.id)) })
+        }
+        return rows
+    }
+
+    private var applicationList: some View {
+        LibraryList(rows: rows, selection: focusedID) { item in
+            focusedID = item?.id
+        } row: { item in
+            HStack(spacing: 8) {
+                applicationRow(item)
+                if let capture = model.captureSummaries[item.id] { metrics(for: capture) }
+            }
+            .padding(.horizontal, 12)
+        } header: { origin in
+            if let title = origin.title { Text(title) }
+        }
+        .luminareListFixedHeight(until: nil)
         .onKeyPress(.space) {
             guard let focusedID, model.matchingIDs.contains(focusedID) else { return .ignored }
             model.setSelected(!model.selection.contains(focusedID), id: focusedID)
@@ -177,12 +190,18 @@ struct ApplicationSelectionSheet: View {
         .disabled(!enabled)
     }
 
-    private func metric(_ value: String) -> some View {
-        Text(value)
-            .monospacedDigit()
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .help(value)
+    private func metrics(for app: AppCaptureSummary?) -> some View {
+        HStack(spacing: 8) {
+            Text(app?.sessionCount.formatted() ?? String(localized: "Sessions"))
+                .frame(width: 62, alignment: .trailing)
+            Text(app?.screenshotCount.formatted() ?? String(localized: "Screenshots"))
+                .frame(width: 86, alignment: .trailing)
+            Text(app?.sizeBytes.formatted(.byteCount(style: .file)) ?? String(localized: "Disk Space"))
+                .frame(width: 86, alignment: .trailing)
+        }
+        .font(.callout.monospacedDigit())
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
     }
 
     private var selectionBar: some View {
@@ -193,18 +212,20 @@ struct ApplicationSelectionSheet: View {
                 Label(importError, systemSymbol: .exclamationmarkTriangle).foregroundStyle(.orange)
             }
             HStack(spacing: 8) {
-                Button(select) { model.setAllMatching(true) }
-                    .disabled(model.matchingIDs.isSubset(of: model.selection))
-                Button(deselect) { model.setAllMatching(false) }
-                    .disabled(model.selection.isDisjoint(with: model.matchingIDs))
-                Spacer()
+                LuminareButtonRow {
+                    Button { model.setAllMatching(true) } label: { Text(select).padding(.horizontal, 8) }
+                        .disabled(model.matchingIDs.isSubset(of: model.selection))
+                    Button { model.setAllMatching(false) } label: { Text(deselect).padding(.horizontal, 8) }
+                        .disabled(model.selection.isDisjoint(with: model.matchingIDs))
+                }
+                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
+                .luminareRoundingBehavior(bottom: true)
+                Spacer(minLength: 0)
                 Text("\(model.selection.count) applications selected")
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .padding(.trailing, 8)
     }
 
     @ViewBuilder
@@ -251,7 +272,7 @@ struct ApplicationSelectionSheet: View {
         case let .captures(apps, selection):
             selection.wrappedValue = model.selection.intersection(apps.lazy.map(\.id))
         }
-        dismiss()
+        isPresented = false
     }
 }
 
@@ -322,5 +343,7 @@ private struct ApplicationSearchField: NSViewRepresentable {
 }
 
 #Preview {
-    ApplicationSelectionSheet(source: .whitelist(excluding: ["com.apple.Safari", "com.apple.finder"], defaultInterval: 5, add: { _ in }))
+    LuminareView {
+        ApplicationSelectionSheet(source: .whitelist(excluding: ["com.apple.Safari", "com.apple.finder"], defaultInterval: 5, add: { _ in }), isPresented: .constant(true))
+    }
 }

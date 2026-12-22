@@ -1,5 +1,6 @@
 import AppKit
 import ComposableArchitecture
+import Defaults
 import Luminare
 import SwiftUI
 
@@ -8,7 +9,7 @@ import SwiftUI
 final class LibraryWindowController: NSWindowController, NSWindowDelegate {
     private(set) static var current: LibraryWindowController?
 
-    private let split = NSSplitViewController()
+    private let split: NSSplitViewController
     private let viewer: StoreOf<ViewerFeature>
 
     static func show(store: StoreOf<AppFeature>) {
@@ -22,9 +23,15 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
     private init(store: StoreOf<AppFeature>) {
         let viewer = store.scope(state: \.viewer, action: \.viewer)
         self.viewer = viewer
-        let size = NSSize(width: 580, height: 660)
+        let split = NSSplitViewController()
+        self.split = split
+        let browserSize = NSSize(width: 580, height: 660)
+        let detailSize = NSSize(width: DetailPaneView.minimumWidth + 48, height: browserSize.height)
+        let showsDetail = Defaults[.showsLibraryDetails]
+        let idealWidth = browserSize.width + (showsDetail ? detailSize.width + split.splitView.dividerThickness : 0)
+        let width = min(idealWidth, NSScreen.main?.visibleFrame.width ?? idealWidth)
         let window = LuminareStyledWindow(
-            contentRect: NSRect(origin: .zero, size: size),
+            contentRect: NSRect(x: 0, y: 0, width: width, height: browserSize.height),
             styleMask: [.titled, .fullSizeContentView, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false
         )
@@ -40,17 +47,19 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
         window.backgroundColor = .clear
         window.contentMinSize = NSSize(width: 520, height: 460)
 
-        let detail = Self.item(size: NSSize(width: 600, height: size.height)) {
+        // One split item keeps both detail columns mounted and under the same button's control.
+        let detail = Self.item(size: detailSize) {
             DetailPaneView(store: viewer)
         }
-        detail.minimumThickness = CGFloat(GridItemSize.maximum) + 32
-        detail.canCollapse = true
+        detail.minimumThickness = DetailPaneView.minimumWidth
+        detail.canCollapseFromWindowResize = false
         detail.collapseBehavior = .preferResizingSplitViewWithFixedSiblings
-        detail.isCollapsed = true
+        detail.isCollapsed = !showsDetail
 
-        let browser = Self.item(size: size) {
-            ContentView(store: store, detail: detail)
+        let content = ContentView(store: store) { [weak self] visible in
+            self?.setDetailsVisible(visible)
         }
+        let browser = Self.item(size: browserSize) { content }
         browser.minimumThickness = window.contentMinSize.width
         // Grow the workspace first, but yield to a divider drag (priority 490).
         browser.holdingPriority = .init(251)
@@ -73,6 +82,22 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { return nil }
+
+    private func setDetailsVisible(_ visible: Bool) {
+        let detail = split.splitViewItems[1]
+        if !visible { viewer.send(.quickLookURLChanged(nil)) }
+        let bounds = window?.screen?.visibleFrame
+
+        // An animated split can leave the timeline's outline view in live resize
+        // while SwiftUI dismantles it on a subsequent session change.
+        detail.isCollapsed = !visible
+        guard visible, let window, let bounds, !window.styleMask.contains(.fullScreen) else { return }
+        window.layoutIfNeeded()
+        var frame = window.frame
+        frame.size.width = min(frame.width, bounds.width)
+        frame.origin.x = max(bounds.minX, min(frame.minX, bounds.maxX - frame.width))
+        if frame != window.frame { window.setFrame(frame, display: true) }
+    }
 
     private static func item(size: NSSize, @ViewBuilder content: @escaping () -> some View) -> NSSplitViewItem {
         let host = NSHostingController(rootView: LuminareView(content: content)

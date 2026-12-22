@@ -3,59 +3,25 @@ import Luminare
 import SFSafeSymbols
 import SwiftUI
 
-/// Sidebar column: whitelisted and stale apps with per-app capture actions, plus the
-/// "More Apps…" picker sheet.
+/// Whitelisted and stale apps with per-app capture actions.
 struct AppSidebarColumn: View {
-    @Bindable var store: StoreOf<ViewerFeature>
+    let store: StoreOf<ViewerFeature>
     var captureConfiguration: ViewerView.CaptureConfiguration
     var actions: ViewerView.Actions
 
-    @State private var isShowingApplicationSelection = false
     @State private var appPendingDeletion: AppCaptureSummary?
 
     var body: some View {
         let (whitelisted, stale) = appRows
-        List(selection: $store.selectedBundleIdentifier.sending(\.appSelected)) {
+        LuminareSidebar {
             if !whitelisted.isEmpty {
-                Section("Whitelist") {
-                    ForEach(whitelisted, content: appRow)
-                }
+                appSection("Whitelist", items: whitelisted)
             }
-
             if !stale.isEmpty {
-                Section("Stale") {
-                    ForEach(stale, content: appRow)
-                }
+                appSection("Stale", items: stale)
             }
         }
-        .listStyle(.sidebar)
-        .scrollContentBackground(.hidden)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            let button = Button {
-                isShowingApplicationSelection = true
-            } label: {
-                Label("More Apps…", systemSymbol: .plusApp)
-                    .frame(maxWidth: .infinity)
-            }
-            Group {
-                if #available(macOS 26.0, *) {
-                    button.buttonStyle(.glassProminent)
-                } else {
-                    button.buttonStyle(.luminare(tinted: true))
-                        .luminareContentSize(hasFixedHeight: true)
-                }
-            }
-            .controlSize(.extraLarge)
-            .padding(12)
-        }
-        .sheet(isPresented: $isShowingApplicationSelection) {
-            ApplicationSelectionSheet(source: .whitelist(
-                excluding: whitelistedBundleIdentifiers,
-                defaultInterval: captureConfiguration.defaultCaptureInterval,
-                add: actions.whitelistApps
-            ))
-            .buttonStyle(.automatic)
-        }
+        .luminareSidebarOverflow(10)
         .confirmationDialog(
             Text("Delete All Captures"),
             isPresented: Binding(
@@ -79,9 +45,22 @@ struct AppSidebarColumn: View {
         }
     }
 
+    private func appSection(_ title: LocalizedStringKey, items: [AppSidebarRow.Model]) -> some View {
+        LuminareSection(title) {
+            LibraryList(items: items, selection: store.selectedBundleIdentifier) { selected in
+                if selected?.id != store.selectedBundleIdentifier { store.send(.appSelected(selected?.id)) }
+            } row: { context in
+                appRow(context)
+            }
+            // The sidebar's fade margins are not rows in either child list.
+            .luminareContentMargins(0)
+            .luminareListFixedHeight(until: .infinity)
+        }
+    }
+
     private func appRow(_ context: AppSidebarRow.Model) -> some View {
         AppSidebarRow(model: context)
-            .tag(context.id)
+            .padding(.horizontal, 9)
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 swipeButton(Text("Delete All Captures"), symbol: .trash, role: .destructive) {
                     appPendingDeletion = context.app
@@ -197,7 +176,6 @@ struct AppSidebarColumn: View {
             whitelistConfigs: [
                 WhitelistedAppConfig(bundleIdentifier: "com.apple.TextEdit", displayName: "TextEdit", captureInterval: 5, isEnabled: true),
             ],
-            defaultCaptureInterval: 5,
             activeCaptureBundleIdentifiers: ["com.apple.TextEdit"],
             runningApplicationBundleIdentifiers: ["com.apple.TextEdit"],
             unavailableReasonsByBundleIdentifier: [:]

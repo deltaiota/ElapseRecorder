@@ -104,12 +104,13 @@ extension ViewerFeature {
         state.windows = []
         state.sessionTimeline = nil
         state.windowTimelineEntries = []
+        state.flatTimelineEntries = []
         state.clearScreenshotSelection()
         state.isShowingFlatGallery = false
         state.clearFramePage()
+        state.isLoading = sessionID != nil
 
         guard let sessionID else { return .none }
-        state.isLoading = true
         return .merge(
             loadWindows(sessionID: sessionID),
             loadTimelineGraph(sessionID: sessionID)
@@ -123,7 +124,9 @@ extension ViewerFeature {
         state.selectedSegment = nil
         state.clearScreenshotSelection()
         state.isShowingFlatGallery = true
+        state.windows = []
         state.sessionTimeline = nil
+        state.windowTimelineEntries = []
         state.flatTimelineEntries = []
         state.isLoading = true
         return beginFrameQuery(.init(scope: .app(bundleIdentifier: bundleIdentifier)), state: &state)

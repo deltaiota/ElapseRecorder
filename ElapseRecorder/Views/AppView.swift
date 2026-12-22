@@ -9,9 +9,10 @@ struct AppView: View {
     let store: StoreOf<AppFeature>
     @Binding var showsDetail: Bool
     @Environment(\.luminareTitleBarHeight) private var titleBarHeight
-    @State private var isShowingDiagnosticsPopover = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var isShowingRecordingPermissionHint = false
     @State private var isShowingStorageManagement = false
+    @State private var isShowingApplicationSelection = false
 
     var body: some View {
         let viewer = store.scope(state: \.viewer, action: \.viewer)
@@ -19,25 +20,37 @@ struct AppView: View {
         let actions = viewerActions
         LuminareDividedStack {
             VStack(spacing: 0) {
-                libraryActions
+                statusBar
                 AppSidebarColumn(store: viewer, captureConfiguration: configuration, actions: actions)
+                VStack(spacing: 8) {
+                    storageActions
+                    moreApps
+                }
+                .padding(12)
             }
             .frame(width: 230)
             .luminareBackground()
 
             ViewerView(store: viewer, showsDetail: $showsDetail, captureConfiguration: configuration, actions: actions)
         }
-        .sheet(isPresented: $isShowingStorageManagement) {
-            StorageManagementView(store: viewer)
-                .buttonStyle(.automatic)
+        .disabled(isShowingStorageManagement || isShowingApplicationSelection || viewer.exportStatus != nil)
+        .luminareModal(isPresented: $isShowingStorageManagement) {
+            StorageManagementView(store: viewer, isPresented: $isShowingStorageManagement)
+        }
+        .luminareModal(isPresented: $isShowingApplicationSelection) {
+            ApplicationSelectionSheet(source: .whitelist(
+                excluding: Set(store.whitelistConfigs.map(\.bundleIdentifier)),
+                defaultInterval: store.draftIntervalSeconds,
+                add: { store.send(.addWhitelistConfigsButtonTapped($0)) }
+            ), isPresented: $isShowingApplicationSelection)
         }
         .alert(Text(viewer.errorMessage ?? ""), isPresented: Binding(
-            get: { viewer.errorMessage != nil && !isShowingStorageManagement },
+            get: { viewer.errorMessage != nil && !isShowingStorageManagement && !isShowingApplicationSelection },
             set: { if !$0 { viewer.send(.errorDismissed) } }
         )) {}
     }
 
-    private var libraryActions: some View {
+    private var statusBar: some View {
         HStack(spacing: 10) {
             Spacer()
             if store.captureEngine.permissionStatus != .authorized {
@@ -59,34 +72,52 @@ struct AppView: View {
                 }
             }
 
-            Menu {
-                Button("Manage Storage", systemSymbol: .externaldrive) {
-                    store.send(.viewer(.storageManagementPresented))
-                    isShowingStorageManagement = true
-                }
-                .disabled(store.viewer.isExporting || store.viewer.storageOperation != nil)
-                Button("Reveal Captures", systemSymbol: .folder) {
-                    store.send(.revealCaptureRootButtonTapped)
-                }
-                Divider()
-                Button(diagnosticsButtonTitle, systemSymbol: .stethoscope) {
-                    isShowingDiagnosticsPopover = true
-                }
-            } label: {
-                Label("Library Actions", systemSymbol: .ellipsisCircle)
-                    .labelStyle(.iconOnly)
-                    .font(.title3)
-            }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .buttonStyle(.luminareIcon(isActive: isShowingDiagnosticsPopover))
-            .help("Library Actions")
-            .luminarePopover(isPresented: $isShowingDiagnosticsPopover) {
+            LuminareToolTip(arrowEdge: .bottom, trigger: voiceOverEnabled ? .click : .hover) {
                 diagnosticsPopover()
+            } label: {
+                Image(systemSymbol: .stethoscope)
+                    .font(.title3)
+                    .frame(width: 24, height: 24)
+                    .accessibilityLabel(diagnosticsButtonTitle)
             }
         }
         .padding(.trailing, 16)
         .frame(height: titleBarHeight)
+    }
+
+    private var storageActions: some View {
+        LuminareButtonRow {
+            Button("Manage Storage", systemSymbol: .externaldrive) {
+                store.send(.viewer(.storageManagementPresented))
+                isShowingStorageManagement = true
+            }
+            .disabled(store.viewer.isExporting || store.viewer.storageOperation != nil)
+            Button("Reveal Captures", systemSymbol: .folder) {
+                store.send(.revealCaptureRootButtonTapped)
+            }
+            .labelStyle(.iconOnly)
+            .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
+            .help("Reveal Captures")
+        }
+        .luminareContentSize(hasFixedHeight: true)
+    }
+
+    private var moreApps: some View {
+        let button = Button {
+            isShowingApplicationSelection = true
+        } label: {
+            Label("More Apps…", systemSymbol: .plusApp)
+                .frame(maxWidth: .infinity)
+        }
+        return Group {
+            if #available(macOS 26.0, *) {
+                button.buttonStyle(.glassProminent)
+            } else {
+                button.buttonStyle(.luminare(tinted: true))
+                    .luminareContentSize(hasFixedHeight: true)
+            }
+        }
+        .controlSize(.extraLarge)
     }
 
     private func recordingPermissionHint() -> some View {
@@ -170,14 +201,14 @@ struct AppView: View {
                 .font(.callout)
             }
         }
-        .padding(16)
+        .multilineTextAlignment(.leading)
         .textSelection(.enabled)
 
         return ViewThatFits(in: .vertical) {
             content
             ScrollView { content }
         }
-        .frame(width: 356)
+        .frame(width: 324)
         .frame(maxHeight: 480)
     }
 
@@ -256,7 +287,6 @@ struct AppView: View {
     private var viewerCaptureConfiguration: ViewerView.CaptureConfiguration {
         ViewerView.CaptureConfiguration(
             whitelistConfigs: store.whitelistConfigs,
-            defaultCaptureInterval: store.draftIntervalSeconds,
             activeCaptureBundleIdentifiers: Set(
                 store.captureEngine.activeSessions.compactMap { bundleIdentifier, session in
                     session.pauseReason == nil ? bundleIdentifier : nil
@@ -273,9 +303,6 @@ struct AppView: View {
             refresh: {
                 store.send(.refreshViewerButtonTapped)
                 store.send(.refreshRunningApplicationsButtonTapped)
-            },
-            whitelistApps: { configs in
-                store.send(.addWhitelistConfigsButtonTapped(configs))
             },
             setCaptureState: { app, isEnabled in
                 store.send(.whitelistEnabledChanged(app.bundleIdentifier, isEnabled))

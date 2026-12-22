@@ -166,7 +166,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
     }
 
     @MainActor
-    func testSingleTitleOpensWindowOnceAndRefreshRespectsReturnToTimeline() async throws {
+    func testSingleTitlePopulatesGalleryWithoutReplacingTimelineOrOverridingClearedScope() async throws {
         let sessionID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000601"))
         let windowID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000602"))
         let window = WindowCaptureSummary(
@@ -217,16 +217,16 @@ final class ViewerFeatureLibraryTests: XCTestCase {
             }
         }
         store.exhaustivity = .off
-        await store.send(.sessionSelected(sessionID)).finish()
+        await store.send(.sessionListSelectionChanged(.session(id: sessionID))).finish()
         await store.skipReceivedActions()
         XCTAssertEqual(store.state.windows, [window])
         XCTAssertEqual(store.state.frameTotalCount, 1)
         XCTAssertEqual(store.state.windowPickerSelection, .window(id: windowID))
-        XCTAssertFalse(store.state.isShowingTimelineGraph)
+        XCTAssertEqual(store.state.sessionTimeline, timeline)
 
-        await store.send(.windowPickerSelectionChanged(.timeline))
+        await store.send(.windowPickerSelectionChanged(nil))
         await store.send(.sessionTimelineLoaded(timeline))
-        XCTAssertTrue(store.state.isShowingTimelineGraph)
+        XCTAssertEqual(store.state.sessionTimeline, timeline)
         XCTAssertNil(store.state.frameQuery)
     }
 
@@ -262,12 +262,12 @@ final class ViewerFeatureLibraryTests: XCTestCase {
             $0.persistenceClient.framesByID = { ids in frames.filter { ids.contains($0.id) } }
         }
         store.exhaustivity = .off
-        await store.send(.sessionTimelineLoaded(.init(sessionID: session, startedAt: start, endedAt: nil,
-                                                      lanes: lanes, unavailableSpans: [])))
-        XCTAssertTrue(store.state.isShowingTimelineGraph)
+        let timeline = SessionTimeline(sessionID: session, startedAt: start, endedAt: nil, lanes: lanes, unavailableSpans: [])
+        await store.send(.sessionTimelineLoaded(timeline))
+        XCTAssertNil(store.state.frameQuery)
         await store.send(.windowPickerSelectionChanged(.session))
         await store.receive(\.framePageLoaded)
-        XCTAssertFalse(store.state.isShowingTimelineGraph)
+        XCTAssertEqual(store.state.sessionTimeline, timeline)
         await store.send(.captureScreenshotRecorded(frames[2], bundleIdentifier: app))
         XCTAssertEqual(store.state.windowTimelineEntries.map(\.id), frames.map(\.id))
         XCTAssertEqual(store.state.frameTotalCount, 3)
@@ -277,9 +277,10 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         await store.send(.screenshotSelectionChanged([frames[2].id, frames[0].id]))
         await store.receive(\.cadenceLoaded)
         XCTAssertEqual(store.state.exportSelection, .ids([frames[0].id, frames[2].id]))
-        await store.send(.windowPickerSelectionChanged(.timeline))
-        XCTAssertTrue(store.state.isShowingTimelineGraph)
+        await store.send(.windowPickerSelectionChanged(nil))
+        XCTAssertEqual(store.state.sessionTimeline?.lanes[0].screenshotCount, 2)
         XCTAssertNil(store.state.exportSelection)
+        XCTAssertTrue(store.state.selectedScreenshotIDs.isEmpty)
     }
 
     @MainActor
@@ -499,7 +500,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
     }
 
     @MainActor
-    func testSelectingWindowThenReturningToTimeline() async throws {
+    func testDeselectingSessionClearsBothColumnsAndIgnoresLateFrames() async throws {
         let sessionID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000604"))
         let windowID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000605"))
         let windowScreenshot = try ScreenshotRecord(
@@ -527,14 +528,16 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         await store.skipReceivedActions()
         XCTAssertEqual(store.state.windowTimelineEntries, [.screenshot(windowScreenshot)])
         XCTAssertEqual(store.state.frameTotalCount, 1)
-        XCTAssertFalse(store.state.isShowingTimelineGraph)
-
-        // Clearing the window selection returns to the timeline graph without loading a grid.
-        await store.send(.windowPickerSelectionChanged(.timeline)) {
-            $0.selectedWindowID = nil
-            $0.windowTimelineEntries = []
-        }
-        XCTAssertTrue(store.state.isShowingTimelineGraph)
+        let query = try XCTUnwrap(store.state.frameQuery)
+        await store.send(.sessionTimelineLoaded(.init(sessionID: sessionID, startedAt: .distantPast, endedAt: nil, lanes: [], unavailableSpans: [])))
+        await store.send(.screenshotSelectionChanged([windowScreenshot.id]))
+        await store.send(.sessionListSelectionChanged(nil))
+        await store.send(.framePageLoaded(query: query, page: .init(frames: [windowScreenshot], nextCursor: nil), position: .first))
+        XCTAssertNil(store.state.sessionTimeline)
+        XCTAssertNil(store.state.windowPickerSelection)
+        XCTAssertTrue(store.state.windowTimelineEntries.isEmpty)
+        XCTAssertTrue(store.state.selectedScreenshotIDs.isEmpty)
+        XCTAssertNil(store.state.exportSelection)
     }
 
     @MainActor
@@ -587,15 +590,20 @@ final class ViewerFeatureLibraryTests: XCTestCase {
                                                         endedAt: outOfRange.capturedAt, screenshotCount: 1)], screenshotCount: 2)
         await store.send(.sessionTimelineLoaded(.init(sessionID: sessionID, startedAt: segment.startedAt, endedAt: nil,
                                                       lanes: [lane], unavailableSpans: [])))
-        XCTAssertTrue(store.state.isShowingTimelineGraph)
+        XCTAssertNil(store.state.frameQuery)
         await store.send(.windowSegmentSelected(windowID: windowID, segment: segment))
         await store.skipReceivedActions()
         XCTAssertEqual(store.state.windowTimelineEntries, [.screenshot(inRange)])
-        XCTAssertFalse(store.state.windowTimelineEntries.contains(.screenshot(outOfRange)))
+        XCTAssertEqual(store.state.sessionTimeline?.lanes, [lane])
+        await store.send(.screenshotSelectionChanged([inRange.id]))
+        await store.send(.windowSegmentSelected(windowID: windowID, segment: segment))
+        XCTAssertEqual(store.state.selectedScreenshotIDs, [inRange.id])
 
         await store.send(.windowPickerSelectionChanged(.window(id: windowID)))
         await store.skipReceivedActions()
         XCTAssertNil(store.state.selectedSegment)
+        XCTAssertTrue(store.state.selectedScreenshotIDs.isEmpty)
+        XCTAssertEqual(store.state.sessionTimeline?.lanes, [lane])
         XCTAssertEqual(store.state.windowTimelineEntries, [.screenshot(inRange), .screenshot(outOfRange)])
     }
 
@@ -607,29 +615,24 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         state.selectedSessionID = sessionID
         state.selectedWindowID = windowID
 
-        let windowTimelineLoadCount = LockIsolated(0)
+        state.frameQuery = FrameQuery(scope: .window(sessionID: sessionID, windowID: windowID))
+        state.selectedScreenshotIDs = [UUID()]
         let store = TestStore(initialState: state) {
             ViewerFeature()
         } withDependencies: {
-            $0.persistenceClient.timelineForWindow = { _, _ in
-                windowTimelineLoadCount.withValue { $0 += 1 }
-                return []
+            $0.persistenceClient.framePage = { _, _, _ in
+                XCTFail("Re-selecting or clearing the current scope must not fetch a page")
+                return .empty
             }
         }
 
-        // Re-selecting the current window is a no-op.
         await store.send(.windowPickerSelectionChanged(.window(id: windowID)))
-        XCTAssertEqual(windowTimelineLoadCount.value, 0)
-
-        // Returning to the timeline graph loads no grid.
-        await store.send(.windowPickerSelectionChanged(.timeline)) {
+        XCTAssertEqual(store.state.selectedScreenshotIDs, state.selectedScreenshotIDs)
+        await store.send(.windowPickerSelectionChanged(nil)) {
             $0.selectedWindowID = nil
+            $0.selectedScreenshotIDs = []
+            $0.frameQuery = nil
         }
-        XCTAssertEqual(windowTimelineLoadCount.value, 0)
-        XCTAssertTrue(store.state.isShowingTimelineGraph)
-
-        // Already on the timeline graph; selecting it again is a no-op.
-        await store.send(.windowPickerSelectionChanged(.timeline))
-        XCTAssertEqual(windowTimelineLoadCount.value, 0)
+        await store.send(.windowPickerSelectionChanged(nil))
     }
 }

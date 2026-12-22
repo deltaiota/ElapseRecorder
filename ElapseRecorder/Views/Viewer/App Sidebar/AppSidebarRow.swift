@@ -7,13 +7,12 @@ struct AppSidebarRow: View {
     let model: Model
 
     @State private var isShowingInfo = false
-    @State private var isShowingCaptureUnavailableReason = false
 
     var body: some View {
         let identity = model.identity
-        HStack {
+        HStack(spacing: 6) {
             AppIconView(icon: identity.icon)
-                .frame(height: 32)
+                .frame(width: 32, height: 32)
                 .opacity(model.isRunning ? 1 : 0.45)
                 .fixedSize()
                 .accessibilityHidden(true)
@@ -21,18 +20,16 @@ struct AppSidebarRow: View {
             VStack(alignment: .leading) {
                 HStack(spacing: 5) {
                     if let indicator = model.captureIndicator {
-                        Circle()
-                            .fill(indicator.color)
-                            .frame(width: 7, height: 7)
-                            .accessibilityLabel(Text(indicator.reason?.title ?? String(localized: "Capturing")))
-                            .popover(isPresented: $isShowingCaptureUnavailableReason, arrowEdge: .trailing) {
-                                Text(indicator.reason?.title ?? "")
-                                    .font(.caption)
-                                    .padding(8)
+                        let dot = Circle().fill(indicator.color).frame(width: 7, height: 7)
+                        if let reason = indicator.reason {
+                            LuminareToolTip(arrowEdge: .trailing) {
+                                Text(reason.title)
+                            } label: {
+                                dot.accessibilityLabel(reason.title)
                             }
-                            .onHover { isHovering in
-                                isShowingCaptureUnavailableReason = isHovering && indicator.reason != nil
-                            }
+                        } else {
+                            dot.accessibilityLabel("Capturing")
+                        }
                     }
 
                     Text(identity.localizedName)

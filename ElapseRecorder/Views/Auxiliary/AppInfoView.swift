@@ -1,4 +1,5 @@
 import AppKit
+import Luminare
 import SFSafeSymbols
 import SwiftUI
 
@@ -7,7 +8,7 @@ struct AppInfoView: View {
     let identity: InstalledAppIdentity
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 AppIconView(icon: identity.icon)
                     .frame(height: 54)
@@ -45,45 +46,22 @@ struct AppInfoView: View {
                 }
             }
 
-            Spacer(minLength: 16)
-
-            Form {
-                Section {
-                    LabeledContent("Sessions") {
-                        Text(app.sessionCount, format: .number)
-                            .monospaced()
-                    }
-
-                    LabeledContent("Screenshots") {
-                        Text(app.screenshotCount, format: .number)
-                            .monospaced()
-                    }
-
-                    if app.sizeBytes > 0 {
-                        LabeledContent("Disk Space") {
-                            Text(app.sizeBytes.formatted(.byteCount(style: .file)))
-                                .monospaced()
-                        }
-                    }
+            LuminareSection {
+                LuminareCompose("Sessions") { Text(app.sessionCount, format: .number) }
+                LuminareCompose("Screenshots") { Text(app.screenshotCount, format: .number) }
+                if app.sizeBytes > 0 {
+                    LuminareCompose("Disk Space") { Text(app.sizeBytes.formatted(.byteCount(style: .file))) }
                 }
-
-                Section {
-                    LabeledContent("Recorded Name") {
-                        Text(identity.recordedName)
-                    }
-
-                    if let lastCapturedAt = app.lastCapturedAt {
-                        LabeledContent("Last Capture") {
-                            Text(lastCapturedAt, format: .dateTime)
-                        }
-                    }
+                LuminareCompose("Recorded Name") { Text(identity.recordedName) }
+                if let lastCapturedAt = app.lastCapturedAt {
+                    LuminareCompose("Last Capture") { Text(lastCapturedAt, format: .dateTime) }
                 }
             }
-            .formStyle(.grouped)
-            .padding(-20)
-            .frame(width: 300)
+            .monospacedDigit()
+            .luminareMinHeight(24)
         }
-        .padding()
+        .frame(width: 310)
+        .padding(12)
     }
 }
 

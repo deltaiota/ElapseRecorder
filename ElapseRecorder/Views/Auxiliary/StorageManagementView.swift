@@ -1,13 +1,14 @@
 import AppKit
 import ComposableArchitecture
 import Defaults
+import Luminare
 import SFSafeSymbols
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct StorageManagementView: View {
     let store: StoreOf<ViewerFeature>
-    @Environment(\.dismiss) private var dismiss
+    @Binding private var isPresented: Bool
     @Default(.customCaptureRootPath) private var customCaptureRootPath
     @Default(.retentionMaxAgeEnabled) private var retentionAgeEnabled
     @Default(.retentionMaxAgeDays) private var retentionAgeDays
@@ -26,41 +27,48 @@ struct StorageManagementView: View {
     @State private var proposedFolder: URL?
     @State private var isConfirmingLocation = false
 
-    init(store: StoreOf<ViewerFeature>) {
+    init(store: StoreOf<ViewerFeature>, isPresented: Binding<Bool>) {
         self.store = store
+        _isPresented = isPresented
         let available = Set(store.apps.map(\.id))
         _selectedIDs = State(initialValue: store.selectedBundleIdentifier.map { available.intersection([$0]) } ?? available)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            Form {
-                captureLocation
-                retention
-                integritySweep
-                bulkDeletion
+            LuminarePane {
+                LuminareForm {
+                    captureLocation
+                    retention
+                    integritySweep
+                    bulkDeletion
+                }
+                .disabled(store.storageOperation != nil)
+            } header: {
+                summary
             }
-            .formStyle(.grouped)
-            .buttonStyle(.bordered)
-            .disabled(store.storageOperation != nil)
-            .pinnedScrollHeader { summary }
 
-            Divider()
             HStack(spacing: 12) {
                 feedback
                 Spacer(minLength: 0)
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(store.storageOperation != nil)
+                Button { isPresented = false } label: {
+                    Text("Done").padding(.horizontal, 18)
+                }
+                .buttonStyle(.luminare(tinted: true))
+                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
+                .keyboardShortcut(.defaultAction)
+                .disabled(store.storageOperation != nil)
             }
-            .padding(14)
+            .padding([.horizontal, .bottom], 16)
         }
-        .frame(width: 560)
-        .frame(minHeight: 500, idealHeight: 700, maxHeight: 700)
-        .interactiveDismissDisabled(store.storageOperation != nil)
+        .frame(width: 560, height: 610)
+        .disabled(isSelectingApps)
+        .onExitCommand {
+            if store.storageOperation == nil, !isSelectingApps { isPresented = false }
+        }
         .onChange(of: store.apps.map(\.id)) { _, ids in selectedIDs.formIntersection(ids) }
-        .sheet(isPresented: $isSelectingApps) {
-            ApplicationSelectionSheet(source: .captures(store.apps, selection: $selectedIDs))
+        .luminareModal(isPresented: $isSelectingApps) {
+            ApplicationSelectionSheet(source: .captures(store.apps, selection: $selectedIDs), isPresented: $isSelectingApps)
         }
     }
 
@@ -73,9 +81,7 @@ struct StorageManagementView: View {
             metric("Screenshots", store.apps.reduce(0) { $0 + $1.screenshotCount }.formatted())
             metric("Apps", store.apps.count.formatted())
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 20)
-        .padding(.bottom, 12)
+        .padding(.trailing, 8)
     }
 
     private func metric(_ title: LocalizedStringKey, _ value: String) -> some View {
@@ -89,8 +95,8 @@ struct StorageManagementView: View {
 
     private var captureLocation: some View {
         let location = FileStoragePaths.captureRootURL(customPath: customCaptureRootPath)
-        return Section("Capture Location") {
-            HStack(spacing: 10) {
+        return LuminareSection("Capture Location") {
+            LuminareButton("Choose…", label: {
                 FolderPathControl(url: location) { folder in
                     if !NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path) {
                         store.send(.storageOperationFailed(String(localized: "Could not open \(folder.path) in Finder.")))
@@ -109,24 +115,22 @@ struct StorageManagementView: View {
                         .buttonStyle(.borderless)
                         .fixedSize()
                 }
-                Button("Choose…") { isChoosingFolder = true }
-                    .fixedSize()
-            }
-            .fileImporter(isPresented: $isChoosingFolder, allowedContentTypes: [.folder]) { result in
-                switch result {
-                case let .success(url): proposeLocation(url)
-                case let .failure(error): store.send(.storageOperationFailed(error.localizedDescription))
+            }, action: { isChoosingFolder = true })
+                .fileImporter(isPresented: $isChoosingFolder, allowedContentTypes: [.folder]) { result in
+                    switch result {
+                    case let .success(url): proposeLocation(url)
+                    case let .failure(error): store.send(.storageOperationFailed(error.localizedDescription))
+                    }
                 }
-            }
-            .fileDialogDefaultDirectory(location)
-            .confirmationDialog("Move existing captures?", isPresented: $isConfirmingLocation, titleVisibility: .visible) {
-                Button("Move Existing Captures") { store.send(.captureLocationRequested(proposedFolder, moveExisting: true)) }
-                Button("New Captures Only") { store.send(.captureLocationRequested(proposedFolder, moveExisting: false)) }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                let destination = proposedFolder?.path(percentEncoded: false) ?? String(localized: "Default (Application Support)")
-                Text("New captures will be saved in \(destination). Recording pauses while existing captures are moved.")
-            }
+                .fileDialogDefaultDirectory(location)
+                .confirmationDialog("Move existing captures?", isPresented: $isConfirmingLocation, titleVisibility: .visible) {
+                    Button("Move Existing Captures") { store.send(.captureLocationRequested(proposedFolder, moveExisting: true)) }
+                    Button("New Captures Only") { store.send(.captureLocationRequested(proposedFolder, moveExisting: false)) }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    let destination = proposedFolder?.path(percentEncoded: false) ?? String(localized: "Default (Application Support)")
+                    Text("New captures will be saved in \(destination). Recording pauses while existing captures are moved.")
+                }
         }
     }
 
@@ -140,19 +144,17 @@ struct StorageManagementView: View {
     }
 
     private var retention: some View {
-        Section("Retention") {
-            HStack(spacing: 12) {
+        LuminareSection("Retention") {
+            LuminareButton("Apply Now", label: {
                 description("After each session ends, remove the oldest completed sessions first to meet these limits.")
-                Button("Apply Now") { isConfirmingRetention = true }
-                    .fixedSize()
-                    .disabled(!retentionAgeEnabled && !retentionSizeEnabled && !retentionCountEnabled)
-                    .confirmationDialog("Apply retention limits now?", isPresented: $isConfirmingRetention, titleVisibility: .visible) {
-                        Button("Apply Now", role: .destructive) { store.send(.enforceRetentionRequested) }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        Text("Completed sessions that exceed these limits will be permanently deleted.")
-                    }
-            }
+            }, action: { isConfirmingRetention = true })
+                .disabled(!retentionAgeEnabled && !retentionSizeEnabled && !retentionCountEnabled)
+                .confirmationDialog("Apply retention limits now?", isPresented: $isConfirmingRetention, titleVisibility: .visible) {
+                    Button("Apply Now", role: .destructive) { store.send(.enforceRetentionRequested) }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Completed sessions that exceed these limits will be permanently deleted.")
+                }
             limit("Maximum age", enabled: $retentionAgeEnabled, value: $retentionAgeDays, unit: retentionAgeDays == 1 ? "day" : "days", maximum: 3650)
             limit("Limit total size", enabled: $retentionSizeEnabled, value: $retentionSizeMegabytes, unit: "MB", maximum: Int.max / 1_000_000)
             limit("Limit screenshot count", enabled: $retentionCountEnabled, value: $retentionMaxCount, unit: retentionMaxCount == 1 ? "screenshot" : "screenshots", maximum: Int.max)
@@ -167,15 +169,13 @@ struct StorageManagementView: View {
         maximum: Int
     ) -> some View {
         let bounded = Binding(get: { value.wrappedValue }, set: { value.wrappedValue = min(maximum, max(1, $0)) })
-        return HStack {
-            Toggle(label, isOn: enabled).toggleStyle(.checkbox)
-            Spacer()
+        return LuminareCompose {
             HStack(spacing: 6) {
-                TextField(label, value: bounded, format: .number)
-                    .textFieldStyle(.roundedBorder)
+                LuminareTextField(label, value: Binding(bounded), format: .number)
                     .multilineTextAlignment(.trailing)
                     .monospacedDigit()
-                    .frame(width: 88)
+                    .luminareRoundingBehavior(top: true, bottom: true)
+                    .frame(width: 108)
                 Stepper(label, value: bounded, in: 1 ... maximum)
                     .controlSize(.small)
                 Text(unit)
@@ -184,22 +184,22 @@ struct StorageManagementView: View {
             }
             .labelsHidden()
             .disabled(!enabled.wrappedValue)
+        } label: {
+            Toggle(label, isOn: enabled).toggleStyle(.checkbox)
         }
     }
 
     private var integritySweep: some View {
-        Section("Integrity Sweep") {
-            HStack(spacing: 12) {
+        LuminareSection("Integrity Sweep") {
+            LuminareButton("Run…", label: {
                 description("Remove missing captures from the library and delete unused capture files.")
-                Button("Run…") { isConfirmingSweep = true }
-                    .fixedSize()
-                    .confirmationDialog("Run integrity sweep?", isPresented: $isConfirmingSweep, titleVisibility: .visible) {
-                        Button("Run", role: .destructive) { store.send(.runIntegritySweepButtonTapped) }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        Text("Connect your capture drives first. Removed files and library records can’t be restored.")
-                    }
-            }
+            }, action: { isConfirmingSweep = true })
+                .confirmationDialog("Run integrity sweep?", isPresented: $isConfirmingSweep, titleVisibility: .visible) {
+                    Button("Run", role: .destructive) { store.send(.runIntegritySweepButtonTapped) }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Connect your capture drives first. Removed files and library records can’t be restored.")
+                }
         }
     }
 
@@ -211,34 +211,37 @@ struct StorageManagementView: View {
     }
 
     private var bulkDeletion: some View {
-        Section("Delete Old Captures") {
-            HStack(spacing: 10) {
+        LuminareSection("Delete Old Captures") {
+            LuminareButton("Select Apps…", label: {
                 Text(scopeTitle)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help(selectedNames)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Select Apps…") { isSelectingApps = true }
-                    .disabled(store.apps.isEmpty)
-                    .fixedSize()
-            }
-            HStack(spacing: 10) {
+            }, action: { isSelectingApps = true })
+                .disabled(store.apps.isEmpty)
+
+            LuminareCompose {
+                Button(role: .destructive) { isConfirmingDeletion = true } label: {
+                    Text("Delete…").padding(.horizontal, 8)
+                }
+                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
+                .luminareRoundingBehavior(top: true, bottom: true)
+                .luminareComposeIgnoreSafeArea(edges: .trailing)
+                .disabled(selectedIDs.isEmpty)
+            } label: {
                 DatePicker("Sessions started before", selection: $cutoff, displayedComponents: .date)
                     .datePickerStyle(.compact)
-                Button("Delete…") { isConfirmingDeletion = true }
-                    .disabled(selectedIDs.isEmpty)
-                    .fixedSize()
-                    .confirmationDialog(
-                        Text("Delete Captures Before \(cutoff.formatted(date: .abbreviated, time: .omitted))"),
-                        isPresented: $isConfirmingDeletion, titleVisibility: .visible
-                    ) {
-                        Button("Delete", role: .destructive) {
-                            store.send(.bulkDeleteRequested(before: Calendar.current.startOfDay(for: cutoff), bundleIdentifiers: selectedIDs))
-                        }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        Text("Permanently delete completed sessions and their captures for \(selectedNames)?")
-                    }
+            }
+            .confirmationDialog(
+                Text("Delete Captures Before \(cutoff.formatted(date: .abbreviated, time: .omitted))"),
+                isPresented: $isConfirmingDeletion, titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) {
+                    store.send(.bulkDeleteRequested(before: Calendar.current.startOfDay(for: cutoff), bundleIdentifiers: selectedIDs))
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Permanently delete completed sessions and their captures for \(selectedNames)?")
             }
         }
     }

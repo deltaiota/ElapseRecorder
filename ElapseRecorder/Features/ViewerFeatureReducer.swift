@@ -51,9 +51,6 @@ extension ViewerFeature {
                 if let query = state.frameQuery { effects.append(loadFramePage(query: query, position: .first)) }
                 return .merge(effects)
 
-            case let .sessionSelected(sessionID):
-                return selectSession(sessionID, state: &state)
-
             case let .windowsLoaded(sessionID, windows):
                 guard state.selectedSessionID == sessionID else { return .none }
                 state.windows = windows
@@ -71,8 +68,9 @@ extension ViewerFeature {
 
             case let .sessionTimelineLoaded(timeline):
                 guard state.selectedSessionID == timeline.sessionID else { return .none }
-                // A refresh must not bounce the user back into the grid after choosing Timeline.
-                let isFirstVisit = state.sessionTimeline == nil && state.isShowingTimelineGraph
+                // A single unambiguous window can populate the gallery once. Refreshing the
+                // timeline must never replace an explicit selection or reopen a cleared gallery.
+                let isFirstVisit = state.sessionTimeline == nil && state.windowPickerSelection == nil
                 state.sessionTimeline = timeline
                 state.isLoading = false
                 if isFirstVisit, timeline.lanes.count == 1, let lane = timeline.lanes.first,
@@ -83,12 +81,13 @@ extension ViewerFeature {
                 return .none
 
             case let .windowSegmentSelected(windowID, segment):
+                guard state.selectedWindowID != windowID || state.selectedSegment != segment else { return .none }
                 return selectWindow(windowID, segment: segment, state: &state)
 
             case let .windowPickerSelectionChanged(selection):
                 guard selection != state.windowPickerSelection || state.selectedSegment != nil else { return .none }
                 switch selection {
-                case .timeline:
+                case nil:
                     state.selectedWindowID = nil
                     state.selectedSegment = nil
                     state.windowTimelineEntries = []
@@ -114,21 +113,8 @@ extension ViewerFeature {
                 case let .session(id: sessionID):
                     return selectSession(sessionID, state: &state)
                 case nil:
-                    state.selectedSessionID = nil
-                    state.selectedWindowID = nil
-                    state.selectedSegment = nil
-                    state.clearScreenshotSelection()
-                    state.isShowingFlatGallery = false
-                    state.windows = []
-                    state.sessionTimeline = nil
-                    state.windowTimelineEntries = []
-                    state.flatTimelineEntries = []
-                    state.clearFramePage()
-                    return .none
+                    return selectSession(nil, state: &state)
                 }
-
-            case .flatGallerySelected:
-                return selectFlatGallery(state: &state)
 
             case let .flatTimelineEntriesLoaded(entries):
                 state.flatTimelineEntries = entries

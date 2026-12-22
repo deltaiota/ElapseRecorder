@@ -14,14 +14,21 @@ struct ViewerView: View {
         let context = selectedAppContext
         VStack(spacing: 0) {
             LuminarePane {
-                SessionListColumn(store: store, showsDetail: $showsDetail)
+                SessionListColumn(store: store)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } header: {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     if let context {
-                        Text(InstalledAppIdentity(app: context.app).localizedName)
+                        let identity = InstalledAppIdentity(app: context.app)
+                        AppIconView(icon: identity.icon)
+                            .frame(width: 22, height: 22)
+                            .accessibilityHidden(true)
+                        Text(identity.localizedName)
+                            .font(.title2.weight(.semibold))
                             .lineLimit(1)
+                            .help(identity.localizedName)
                     } else {
-                        Text("Sessions")
+                        Text("Sessions").font(.title2.weight(.semibold))
                     }
                     Spacer(minLength: 0)
                     Button {
@@ -36,7 +43,6 @@ struct ViewerView: View {
                     .help("Refresh")
                     detailToggle
                 }
-                .font(.title2.weight(.semibold))
             }
             if let context {
                 CaptureSettingsView(context: context, actions: actions)
@@ -53,11 +59,10 @@ struct ViewerView: View {
         } label: {
             Image(systemSymbol: .sidebarRight)
         }
-        .buttonStyle(.luminare(tinted: showsDetail))
         .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
         .accessibilityLabel(title)
         .help(title)
-        .disabled(store.isExporting || (!showsDetail && store.sessionListSelection == nil))
+        .disabled(store.isExporting)
     }
 
     /// The selected app, resolved from captured apps or synthesized from a whitelist entry
@@ -104,7 +109,6 @@ struct ViewerView: View {
 extension ViewerView {
     struct CaptureConfiguration {
         var whitelistConfigs: [WhitelistedAppConfig] = []
-        var defaultCaptureInterval: TimeInterval = 5
         var activeCaptureBundleIdentifiers: Set<String> = []
         var runningApplicationBundleIdentifiers: Set<String> = []
         var unavailableReasonsByBundleIdentifier: [String: CaptureUnavailableReason] = [:]
@@ -162,7 +166,6 @@ extension ViewerView {
 
     struct Actions {
         var refresh: () -> Void = {}
-        var whitelistApps: ([WhitelistedAppConfig]) -> Void = { _ in }
         var setCaptureState: (AppCaptureSummary, Bool) -> Void = { _, _ in }
         var setCaptureInterval: (AppCaptureSummary, TimeInterval) -> Void = { _, _ in }
         var setCaptureMode: (AppCaptureSummary, CaptureMode) -> Void = { _, _ in }

@@ -1,4 +1,6 @@
+import ComposableArchitecture
 import Foundation
+import Luminare
 import SFSafeSymbols
 import SwiftUI
 
@@ -8,26 +10,16 @@ private func laneColor(_ index: Int) -> Color {
     timelinePalette[index % timelinePalette.count]
 }
 
-/// Time determines the order, not the row height. Keep the scroll anchor in the parent
-/// so leaving the timeline to browse a segment doesn't lose the reading position.
+/// The timeline stays mounted when a scope opens in the adjacent screenshot pane.
 struct TimelineGraphView: View {
-    @Binding private var selection: TimelineEvent.RowID?
-    @Binding private var scrollAnchor: TimelineEvent.RowID?
     private let events: [TimelineEvent]
     private let tracks: [TimelineEvent.Track]
-    private let onOpen: (UUID, WindowTitleSegment?) -> Void
+    private let store: StoreOf<ViewerFeature>
 
-    init(
-        timeline: SessionTimeline,
-        selection: Binding<TimelineEvent.RowID?>,
-        scrollAnchor: Binding<TimelineEvent.RowID?>,
-        onOpen: @escaping (UUID, WindowTitleSegment?) -> Void
-    ) {
+    init(timeline: SessionTimeline, store: StoreOf<ViewerFeature>) {
         events = TimelineEvent.events(in: timeline)
         tracks = TimelineEvent.tracks(for: timeline.lanes, events: events)
-        _selection = selection
-        _scrollAnchor = scrollAnchor
-        self.onOpen = onOpen
+        self.store = store
     }
 
     var body: some View {
@@ -37,24 +29,37 @@ struct TimelineGraphView: View {
                 description: Text("This session has no recorded windows yet.")
             )
         } else {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(events) { event in
-                        let next = event.index + 1
-                        TimelineEventRow(
-                            event: event, tracks: tracks, isSelected: selection == event.id,
-                            showsDivider: next < events.count && events[next].id != selection
-                        ) { windowID, segment in
-                            // Opening the whole window from a title still has one origin row.
-                            selection = event.id
-                            onOpen(windowID, segment)
-                        }
+            let selected = selectedRow
+            LuminareSection {
+                LibraryList(items: events, selection: selected, onSelect: select) { event in
+                    event.windowID != nil
+                } row: { event in
+                    TimelineEventRow(event: event, tracks: tracks, isSelected: event.id == selected) { id in
+                        store.send(.windowPickerSelectionChanged(.window(id: id)))
                     }
                 }
-                .scrollTargetLayout()
+                // Adjacent canvases must meet, including across simultaneous events.
+                .luminareHasDividers(false)
+                .luminareListItemHeight(52)
+                .luminareListFixedHeight(until: nil)
             }
-            .contentMargins(.top, 14, for: .scrollContent)
-            .scrollPosition(id: $scrollAnchor, anchor: .top)
+            .padding(12)
+            .padding(.top, 4)
+        }
+    }
+
+    private var selectedRow: TimelineEvent.RowID? {
+        guard let windowID = store.selectedWindowID else { return nil }
+        if let segment = store.selectedSegment { return .segment(windowID: windowID, segmentID: segment.id) }
+        return .window(windowID)
+    }
+
+    private func select(_ event: TimelineEvent?) {
+        switch event?.kind {
+        case let .segment(id, _, segment): store.send(.windowSegmentSelected(windowID: id, segment: segment))
+        case let .window(id, _, _, _, _): store.send(.windowPickerSelectionChanged(.window(id: id)))
+        case .gap, .sessionEnd: break
+        case nil: store.send(.windowPickerSelectionChanged(nil))
         }
     }
 }
@@ -63,138 +68,83 @@ private struct TimelineEventRow: View {
     let event: TimelineEvent
     let tracks: [TimelineEvent.Track]
     let isSelected: Bool
-    let showsDivider: Bool
-    let onOpen: (UUID, WindowTitleSegment?) -> Void
+    let openWindow: (UUID) -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            timeLabel.frame(width: 46, alignment: .trailing)
             TimelineTrackStrip(tracks: tracks, event: event, isSelected: isSelected)
                 .equatable()
-                .frame(width: min(60, CGFloat(tracks.count) * 16))
+                .frame(width: min(36, CGFloat(tracks.count) * 12))
                 .accessibilityHidden(true)
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .overlay(alignment: .bottom) {
-                    if showsDivider, !isSelected { Divider() }
+            VStack(alignment: .leading, spacing: 4) {
+                switch event.kind {
+                case let .segment(windowID, number, segment):
+                    HStack(spacing: 6) {
+                        Text(segment.displayTitle)
+                            .truncationMode(.middle)
+                            .help(segment.displayTitle)
+                        Spacer(minLength: 0)
+                        Button("Window \(number)") { openWindow(windowID) }
+                            .font(.caption)
+                            .buttonStyle(.link)
+                            .fixedSize()
+                            .accessibilityLabel("Open Window \(number)")
+                            .help("Open Window \(number)")
+                    }
+                    metadata(duration: segment.endedAt.timeIntervalSince(segment.startedAt), count: segment.screenshotCount)
+                case let .window(_, number, start, end, count):
+                    Text("Window \(number)")
+                    metadata(duration: end.timeIntervalSince(start), count: count)
+                case let .gap(start, end):
+                    Text("Capture unavailable").foregroundStyle(.secondary)
+                    metadata(duration: end.timeIntervalSince(start), count: nil)
+                case .sessionEnd:
+                    Text("Session ended").foregroundStyle(.secondary)
+                    timeLabel
                 }
-        }
-        .frame(height: 56)
-        .padding(.horizontal, 12)
-        .background {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
             }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.horizontal, 10)
+        .contentShape(.rect)
     }
 
     private var timeLabel: some View {
         let date = event.timestamp
         let preciseTime = Text(date, format: .dateTime.year().month().day().hour().minute().second())
-        return VStack(alignment: .trailing, spacing: 2) {
-            Text(date, format: .dateTime.hour().minute())
-                .font(.caption.monospacedDigit())
+        return HStack(spacing: 4) {
             if event.startsDay {
-                Text(date, format: .dateTime.month(.abbreviated).day()).font(.caption2)
+                Text(date, format: .dateTime.month(.abbreviated).day())
             }
+            Text(date, format: .dateTime.hour().minute())
         }
+        .font(.caption.monospacedDigit())
         .foregroundStyle(.secondary)
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
         .help(preciseTime)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(preciseTime)
     }
 
-    @ViewBuilder
-    private var content: some View {
-        switch event.kind {
-        case let .segment(windowID, number, segment):
-            VStack(alignment: .leading, spacing: 0) {
-                Button {
-                    onOpen(windowID, segment)
-                } label: {
-                    titleRow(segment.displayTitle)
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .help(segment.displayTitle)
-                metadata(duration: segment.endedAt.timeIntervalSince(segment.startedAt), count: segment.screenshotCount) {
-                    Button("Window \(number)") { onOpen(windowID, nil) }
-                        .buttonStyle(.link)
-                        .foregroundStyle(.link)
-                        .fixedSize()
-                        .accessibilityLabel("Open Window \(number)")
-                        .help("Open Window \(number)")
-                    Text(verbatim: "·").accessibilityHidden(true)
-                }
-            }
-        case let .window(windowID, number, start, end, count):
-            Button {
-                onOpen(windowID, nil)
-            } label: {
-                VStack(alignment: .leading, spacing: 0) {
-                    titleRow(String(localized: "Window \(number)"))
-                    metadata(duration: end.timeIntervalSince(start), count: count) {}
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-        case let .gap(start, end):
-            HStack(spacing: 6) {
-                Text("Capture unavailable")
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                Spacer(minLength: 0)
-                duration(end.timeIntervalSince(start))
-                    .font(.caption.monospacedDigit())
-            }
-            .foregroundStyle(.secondary)
-            .font(.callout)
-        case .sessionEnd:
-            Text("Session ended").font(.callout).foregroundStyle(.secondary)
-        }
-    }
-
-    private func titleRow(_ title: String) -> some View {
+    private func metadata(duration seconds: TimeInterval, count: Int?) -> some View {
         HStack(spacing: 6) {
-            Text(title)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 0)
-            Image(systemSymbol: .chevronCompactRight)
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
-        }
-        .frame(minHeight: 20)
-        .contentShape(.rect)
-    }
-
-    private func metadata(duration seconds: TimeInterval, count: Int, @ViewBuilder window: () -> some View) -> some View {
-        let countLabel = String(localized: "\(count) screenshots")
-        return HStack(spacing: 4) {
-            window()
+            timeLabel
             duration(seconds)
             Spacer(minLength: 0)
-            HStack(spacing: 3) {
-                Image(systemSymbol: .photo)
-                Text(count, format: .number)
+            if let count {
+                let label = String(localized: "\(count) screenshots")
+                HStack(spacing: 3) {
+                    Image(systemSymbol: .photo)
+                    Text(count, format: .number)
+                }
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(label)
+                .help(label)
             }
-            .fixedSize()
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(countLabel)
-            .help(countLabel)
         }
-        .font(.caption)
-        .monospacedDigit()
+        .font(.caption.monospacedDigit())
         .foregroundStyle(.secondary)
-        .lineLimit(1)
-        .frame(minHeight: 20)
     }
 
     @ViewBuilder
@@ -325,9 +275,7 @@ private struct TimelineTrackStrip: View, Equatable {
                 ),
             ]
         ),
-        selection: .constant(nil),
-        scrollAnchor: .constant(nil),
-        onOpen: { _, _ in }
+        store: Store(initialState: ViewerFeature.State()) { ViewerFeature() }
     )
-    .frame(width: 500, height: 620)
+    .frame(width: 288, height: 620)
 }

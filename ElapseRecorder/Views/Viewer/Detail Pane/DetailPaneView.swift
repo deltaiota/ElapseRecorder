@@ -5,108 +5,72 @@ import QuickLook
 import SFSafeSymbols
 import SwiftUI
 
-/// Detail column: the screenshot grid for the current selection, its bottom bar, and the
-/// Quick Look preview. Owns the grid-size preference and the jump-to-latest trigger.
 struct DetailPaneView: View {
-    @Bindable var store: StoreOf<ViewerFeature>
+    private static let timelineWidth: CGFloat = 288
+    static let minimumWidth = timelineWidth + 1 + CGFloat(GridItemSize.maximum) + 32
 
+    @Bindable var store: StoreOf<ViewerFeature>
     @Default(.screenshotGridItemSize) private var gridItemSize
-    @State private var timelineAnchor: TimelineEvent.RowID?
-    @State private var lastTimelineRow: TimelineEvent.RowID?
 
     var body: some View {
-        LuminarePane {
-            if store.isShowingFlatGallery {
-                gallery(entries: store.flatTimelineEntries)
-            } else if store.isShowingTimelineGraph {
-                timelineGraph()
-            } else if store.selectedSessionID != nil {
-                gallery(entries: store.windowTimelineEntries)
-            } else {
-                ContentUnavailableView(
-                    "Choose a Session",
-                    systemSymbol: .film,
-                    description: Text("Windows and screenshots will appear here.")
-                )
-            }
-        } header: {
-            if store.isShowingFlatGallery {
-                Text("All Screenshots").font(.title2.weight(.semibold))
-            } else if store.selectedSessionID != nil {
-                breadcrumbHeader()
+        LuminareDividedStack {
+            TimelineColumn(store: store)
+                .frame(width: Self.timelineWidth)
+            LuminarePane {
+                Group {
+                    if store.isShowingFlatGallery {
+                        gallery(entries: store.flatTimelineEntries)
+                    } else if store.windowPickerSelection != nil {
+                        gallery(entries: store.windowTimelineEntries)
+                    } else if store.selectedSessionID != nil {
+                        ContentUnavailableView("Choose a Window", systemSymbol: .macwindow)
+                    } else {
+                        ContentUnavailableView("No screenshots", systemSymbol: .photo)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } header: {
+                galleryHeader
             }
         }
-        .onChange(of: store.selectedSessionID) {
-            timelineAnchor = nil
-            lastTimelineRow = nil
-        }
+        .disabled(store.exportStatus != nil)
         .overlay {
             if store.exportPhase == .preparing {
                 ExportPreparationView { store.send(.exportCancelButtonTapped) }
-                    .buttonStyle(.automatic)
             }
         }
         .quickLookPreview(
             $store.quickLookURL.sending(\.quickLookURLChanged),
             in: quickLookItems
         )
-        .sheet(isPresented: exportProgressSheetPresented) {
+        .luminareModal(isPresented: .constant(store.exportStatus != nil)) {
             if let status = store.exportStatus {
                 ExportProgressSheet(
                     status: status,
                     onCancel: { store.send(.exportCancelButtonTapped) }
                 )
-                .buttonStyle(.automatic)
             }
         }
     }
 
-    /// Presented only while frames are actually being encoded (exportStatus != nil), so it
-    /// never overlaps the AppKit save panel shown during destination selection.
-    private var exportProgressSheetPresented: Binding<Bool> {
-        Binding(
-            get: { store.exportStatus != nil },
-            set: { _ in }
-        )
-    }
-
-    private func breadcrumbHeader() -> some View {
-        HStack(spacing: 6) {
-            if store.isShowingTimelineGraph {
-                Text("Timeline").font(.title2.weight(.semibold))
-                Spacer()
-                Button {
-                    lastTimelineRow = nil
-                    store.send(.windowPickerSelectionChanged(.session))
-                } label: {
-                    Text("View All Screenshots").padding(.horizontal, 8)
-                }
-                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
-                .disabled(store.sessionTimeline?.lanes.contains { $0.screenshotCount > 0 } != true)
-            } else {
-                Button("Timeline") {
-                    store.send(.windowPickerSelectionChanged(.timeline))
-                }
-                .buttonStyle(.plain)
-                .fixedSize()
-                separator
-                windowPicker()
-                if let segment = store.selectedSegment {
-                    separator
+    private var galleryHeader: some View {
+        HStack(spacing: 10) {
+            Group {
+                if store.isShowingFlatGallery {
+                    Text("All Screenshots")
+                } else if let segment = store.selectedSegment {
                     Text(segment.displayTitle)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
                         .help(Text(verbatim: "\(segment.displayTitle)\n\(segment.startedAt.formatted()) – \(segment.endedAt.formatted())"))
+                } else {
+                    Text("Screenshots")
                 }
-                Spacer(minLength: 0)
             }
+            .font(.title2.weight(.semibold))
+            .lineLimit(1)
+            .truncationMode(.middle)
+            Spacer(minLength: 0)
+            if store.windowPickerSelection != nil { windowPicker() }
         }
-    }
-
-    private var separator: some View {
-        Image(systemSymbol: .chevronCompactRight)
-            .foregroundStyle(.tertiary)
-            .accessibilityHidden(true)
     }
 
     private func windowPicker() -> some View {
@@ -120,15 +84,15 @@ struct DetailPaneView: View {
             Text(selectedWindowMenuTitle)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .padding(.horizontal, 8)
         }
         .menuStyle(.button)
-        .buttonStyle(.borderless)
-        .fixedSize(horizontal: store.selectedSegment != nil, vertical: true)
+        .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
+        .frame(maxWidth: 210, alignment: .trailing)
     }
 
     private func scopeButton(_ scope: ViewerFeature.State.WindowPickerSelection, title: String) -> some View {
         Button {
-            if scope != store.windowPickerSelection || store.selectedSegment != nil { lastTimelineRow = nil }
             store.send(.windowPickerSelectionChanged(scope))
         } label: {
             if scope == store.windowPickerSelection, store.selectedSegment == nil {
@@ -151,21 +115,6 @@ struct DetailPaneView: View {
             return String(localized: "Window \(window.displayNumber): \(label)")
         }
         return String(localized: "Window \(window.displayNumber)")
-    }
-
-    @ViewBuilder
-    private func timelineGraph() -> some View {
-        if let timeline = store.sessionTimeline {
-            TimelineGraphView(timeline: timeline, selection: $lastTimelineRow, scrollAnchor: $timelineAnchor) { windowID, segment in
-                if let segment {
-                    store.send(.windowSegmentSelected(windowID: windowID, segment: segment))
-                } else {
-                    store.send(.windowPickerSelectionChanged(.window(id: windowID)))
-                }
-            }
-        } else if store.isLoading {
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
     }
 
     private func gallery(entries: [CaptureTimelineEntry]) -> some View {

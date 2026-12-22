@@ -76,43 +76,14 @@ struct ViewerFeature: Reducer {
         }
 
         enum WindowPickerSelection: Hashable {
-            case timeline
             case session
             case window(id: UUID)
         }
 
-        var sessionListSelection: SessionListSelection? {
-            get {
-                if isShowingFlatGallery {
-                    return .flat
-                }
-
-                guard let selectedSessionID else { return nil }
-                return .session(id: selectedSessionID)
-            }
-            set {
-                switch newValue {
-                case .flat:
-                    selectedSessionID = nil
-                    isShowingFlatGallery = true
-                case let .session(id):
-                    selectedSessionID = id
-                    isShowingFlatGallery = false
-                case nil:
-                    selectedSessionID = nil
-                    isShowingFlatGallery = false
-                }
-            }
-        }
-
-        var windowPickerSelection: WindowPickerSelection {
+        var windowPickerSelection: WindowPickerSelection? {
             if let selectedWindowID { return .window(id: selectedWindowID) }
             if case .session = frameQuery?.scope { return .session }
-            return .timeline
-        }
-
-        var isShowingTimelineGraph: Bool {
-            selectedSessionID != nil && !isShowingFlatGallery && windowPickerSelection == .timeline
+            return nil
         }
     }
 
@@ -123,14 +94,12 @@ struct ViewerFeature: Reducer {
         case appSelected(String?)
         case sessionsLoaded(bundleIdentifier: String, sessions: [CaptureSessionSummary], refreshing: UUID?)
         case sessionsFailed(bundleIdentifier: String, message: String)
-        case sessionSelected(UUID?)
         case windowsLoaded(sessionID: UUID, windows: [WindowCaptureSummary])
         case sessionTimelineLoaded(SessionTimeline)
         case windowSegmentSelected(windowID: UUID, segment: WindowTitleSegment)
-        case windowPickerSelectionChanged(State.WindowPickerSelection)
+        case windowPickerSelectionChanged(State.WindowPickerSelection?)
         case timelineEntriesLoaded([CaptureTimelineEntry])
         case sessionListSelectionChanged(State.SessionListSelection?)
-        case flatGallerySelected
         case flatTimelineEntriesLoaded([CaptureTimelineEntry])
         case framePageLoaded(query: FrameQuery, page: FramePage, position: FramePagePosition)
         case framePageFailed(query: FrameQuery, message: String)

@@ -1,4 +1,5 @@
 import AppKit
+import Luminare
 import SwiftUI
 
 /// Shared state for the export save-panel accessory. A reference type lets the AppKit
@@ -264,7 +265,7 @@ struct ExportOptionsAccessory: View {
             }
         }
         .fixedSize()
-        .popover(isPresented: $showsImageProcessing) {
+        .luminarePopover(isPresented: $showsImageProcessing) {
             VStack(alignment: .leading, spacing: 12) {
                 if model.frameCount > 1 {
                     Toggle("Skip near-duplicate frames", isOn: $model.skipSimilarFrames)

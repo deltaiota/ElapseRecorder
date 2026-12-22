@@ -1224,6 +1224,22 @@
         }
       }
     },
+    "Choose a Window" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a Window"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择一个窗口"
+          }
+        }
+      }
+    },
     "Choose an App" : {
       "localizations" : {
         "en" : {
@@ -2381,22 +2397,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "随macOS启动"
-          }
-        }
-      }
-    },
-    "Library Actions" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Library Actions"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "资料库操作"
           }
         }
       }
@@ -4585,22 +4585,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "窗口不可用"
-          }
-        }
-      }
-    },
-    "Windows and screenshots will appear here." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windows and screenshots will appear here."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "窗口和截图将显示在此处。"
           }
         }
       }

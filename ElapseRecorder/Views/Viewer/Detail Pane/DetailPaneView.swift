@@ -69,45 +69,38 @@ struct DetailPaneView: View {
             .lineLimit(1)
             .truncationMode(.middle)
             Spacer(minLength: 0)
-            if store.windowPickerSelection != nil { windowPicker() }
+            if store.windowPickerSelection != nil, !store.windows.isEmpty { windowPicker }
         }
     }
 
-    private func windowPicker() -> some View {
-        Menu {
-            scopeButton(.session, title: String(localized: "Entire Session"))
-            Divider()
+    private var windowPicker: some View {
+        typealias Scope = ViewerFeature.State.WindowPickerSelection
+        // Keep the segment distinct so choosing its own window removes the time filter.
+        let segmentWindow = store.selectedSegment == nil ? nil : store.windows.first { $0.id == store.selectedWindowID }
+        let selection = Binding<Scope?>(
+            get: { segmentWindow == nil ? store.windowPickerSelection : nil },
+            set: { if let scope = $0 { store.send(.windowPickerSelectionChanged(scope)) } }
+        )
+        return LuminareCompactPicker(selection: selection) {
+            if let segmentWindow {
+                Text("Window \(segmentWindow.displayNumber)").tag(Scope?.none)
+                Divider()
+            }
+            Text("Entire Session").tag(Scope.session)
             ForEach(store.windows) { window in
-                scopeButton(.window(id: window.id), title: windowMenuTitle(window))
+                Group {
+                    if window.id == segmentWindow?.id {
+                        Text("Entire Window \(window.displayNumber)")
+                    } else {
+                        Text(windowMenuTitle(window))
+                    }
+                }
+                .tag(Scope.window(id: window.id))
             }
-        } label: {
-            Text(selectedWindowMenuTitle)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .padding(.horizontal, 8)
         }
-        .menuStyle(.button)
-        .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
+        .luminareCompactPickerStyle(.menu)
         .frame(maxWidth: 210, alignment: .trailing)
-    }
-
-    private func scopeButton(_ scope: ViewerFeature.State.WindowPickerSelection, title: String) -> some View {
-        Button {
-            store.send(.windowPickerSelectionChanged(scope))
-        } label: {
-            if scope == store.windowPickerSelection, store.selectedSegment == nil {
-                Label(title, systemSymbol: .checkmark)
-            } else {
-                Text(title)
-            }
-        }
-    }
-
-    private var selectedWindowMenuTitle: String {
-        guard let windowID = store.selectedWindowID else { return String(localized: "Entire Session") }
-        guard let window = store.windows.first(where: { $0.id == windowID }) else { return String(localized: "Window") }
-        if store.selectedSegment != nil { return String(localized: "Window \(window.displayNumber)") }
-        return windowMenuTitle(window)
+        .accessibilityLabel("Window")
     }
 
     private func windowMenuTitle(_ window: WindowCaptureSummary) -> String {

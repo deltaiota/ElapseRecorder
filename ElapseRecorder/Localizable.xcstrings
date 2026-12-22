@@ -1919,6 +1919,22 @@
         }
       }
     },
+    "Entire Window %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entire Window %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窗口%lld的全部截图"
+          }
+        }
+      }
+    },
     "Estimating…" : {
       "localizations" : {
         "en" : {

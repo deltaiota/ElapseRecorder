@@ -227,10 +227,12 @@ extension ViewerFeature {
 
             case let .quickLookURLChanged(url):
                 state.quickLookURL = url
+                // Collapsing the workspace can precede the first extracted frame.
+                guard let url else { return .cancel(id: CancelID.preview) }
                 // The `.quickLookPreview` modifier drives this binding for both opening and
                 // arrow-key navigation, so keep the grid selection in sync with whatever
                 // frame Quick Look is showing.
-                if let url, let id = state.screenshotID(forFileURL: url) {
+                if let id = state.screenshotID(forFileURL: url) {
                     state.selectedScreenshotIDs = [id]
                     state.cadenceSelection = state.frameQuery.map(FrameSelection.query)
                     state.averageScreenshotInterval = state.scopeAverageInterval

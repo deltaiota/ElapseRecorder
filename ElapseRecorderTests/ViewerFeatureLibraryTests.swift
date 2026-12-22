@@ -446,6 +446,29 @@ final class ViewerFeatureLibraryTests: XCTestCase {
     }
 
     @MainActor
+    func testDismissingPendingQuickLookKeepsSelectionWithoutReopeningPreview() async {
+        let frame = ScreenshotRecord(id: UUID(), windowID: UUID(), sessionID: UUID(), capturedAt: .distantPast,
+                                     fileURL: URL(filePath: "/tmp/frame.heic"), fileSizeBytes: 6,
+                                     videoURL: URL(filePath: "/tmp/segment.mov"), videoPTSValue: 2, videoPTSTimescale: 30)
+        let started = expectation(description: "Extracting the preview")
+        let extraction = AsyncStream<Void>.makeStream()
+        let store = TestStore(initialState: ViewerFeature.State()) { ViewerFeature() } withDependencies: {
+            $0.videoFrameExtractorClient.temporaryImageFileAtTime = { _, _ in
+                started.fulfill()
+                for await _ in extraction.stream {}
+                return QuickLookImage()
+            }
+        }
+        await store.send(.quickLookRequested(frame)) { $0.selectedScreenshotIDs = [frame.id] }
+        await fulfillment(of: [started], timeout: 1)
+        await store.send(.quickLookURLChanged(nil))
+        extraction.continuation.finish()
+        await store.finish()
+        XCTAssertNil(store.state.quickLookURL)
+        XCTAssertEqual(store.state.selectedScreenshotIDs, [frame.id])
+    }
+
+    @MainActor
     func testClearingSelectionRestoresFullScopeCadenceAndDismissesOnlyExtractedImages() async {
         let frameID = UUID()
         let otherID = UUID()

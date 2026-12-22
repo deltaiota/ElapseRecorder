@@ -15,6 +15,7 @@
 		28C18B732FE416A100A31D68 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 28C18B752FE416A100A31D68 /* Sparkle */; };
 		5B67E6DD465045499F5A8A6D /* LaunchAtLogin in Frameworks */ = {isa = PBXBuildFile; productRef = B8AC3149851946BF8D6006B2 /* LaunchAtLogin */; };
 		A72DB00130A1000100000001 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = A72DB00330A1000100000001 /* GRDB */; };
+		A72DB00430A1000100000001 /* Luminare in Frameworks */ = {isa = PBXBuildFile; productRef = A72DB00630A1000100000001 /* Luminare */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -89,6 +90,7 @@
 				5B67E6DD465045499F5A8A6D /* LaunchAtLogin in Frameworks */,
 				28C18B732FE416A100A31D68 /* Sparkle in Frameworks */,
 				A72DB00130A1000100000001 /* GRDB in Frameworks */,
+				A72DB00430A1000100000001 /* Luminare in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -157,6 +159,7 @@
 				B8AC3149851946BF8D6006B2 /* LaunchAtLogin */,
 				28C18B752FE416A100A31D68 /* Sparkle */,
 				A72DB00330A1000100000001 /* GRDB */,
+				A72DB00630A1000100000001 /* Luminare */,
 			);
 			productName = ElapseRecorder;
 			productReference = 28C18B342FE4149900A31D68 /* Elapse Recorder.app */;
@@ -250,6 +253,7 @@
 				16F52C3FBCD44D4A81C4382C /* XCRemoteSwiftPackageReference "LaunchAtLogin-Modern" */,
 				28C18B742FE416A100A31D68 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				A72DB00230A1000100000001 /* XCRemoteSwiftPackageReference "GRDB" */,
+				A72DB00530A1000100000001 /* XCRemoteSwiftPackageReference "Luminare" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 28C18B352FE4149900A31D68 /* Products */;
@@ -731,6 +735,14 @@
 				version = 7.11.1;
 			};
 		};
+		A72DB00530A1000100000001 /* XCRemoteSwiftPackageReference "Luminare" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/KrLite/Luminare.git";
+			requirement = {
+				branch = local;
+				kind = branch;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -768,6 +780,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A72DB00230A1000100000001 /* XCRemoteSwiftPackageReference "GRDB" */;
 			productName = GRDB;
+		};
+		A72DB00630A1000100000001 /* Luminare */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A72DB00530A1000100000001 /* XCRemoteSwiftPackageReference "Luminare" */;
+			productName = Luminare;
 		};
 		B8AC3149851946BF8D6006B2 /* LaunchAtLogin */ = {
 			isa = XCSwiftPackageProductDependency;

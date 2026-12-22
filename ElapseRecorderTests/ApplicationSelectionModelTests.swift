@@ -26,6 +26,29 @@ final class ApplicationSelectionModelTests: XCTestCase {
         XCTAssertEqual(model.selection, ["app.gamma"])
     }
 
+    func testReplacingFilteredRowsKeepsSelectionsFromHiddenAppsAndOtherSources() throws {
+        let alpha = Item(id: "app.alpha", displayName: "Draw")
+        let beta = Item(id: "app.beta", displayName: "Sketch")
+        let gamma = Item(id: "app.gamma", displayName: "Draw Pro")
+        let added = Item(id: "app.added", displayName: "Draw Lite")
+        var model = ApplicationSelectionModel(selection: [alpha.id, beta.id, gamma.id])
+        model.update([
+            .init(id: .running, items: [alpha, beta, added]),
+            .init(id: .installed, items: [gamma]),
+        ], excluding: [added.id])
+        model.searchText = "draw"
+        let running = try XCTUnwrap(model.visibleGroups.first { $0.id == .running })
+        model.replaceSelection(in: running, with: [added.id])
+        XCTAssertEqual(model.selection, [beta.id, gamma.id])
+        model.searchText = ""
+        let allRunning = try XCTUnwrap(model.visibleGroups.first { $0.id == .running })
+        model.replaceSelection(in: allRunning, with: [alpha.id, beta.id])
+        XCTAssertEqual(model.whitelistConfigs(defaultInterval: 2).map(\.id), [alpha.id, gamma.id, beta.id])
+        model.searchText = "no matches"
+        model.replaceSelection(in: allRunning, with: [])
+        XCTAssertEqual(model.selection, [alpha.id, beta.id, gamma.id])
+    }
+
     func testReconcileDropsRemovedAppsWithoutSelectingNewApps() {
         var model = ApplicationSelectionModel(selection: ["app.alpha", "app.beta", "app.unavailable"])
         let beta = Item(id: "app.beta", displayName: "Beta")

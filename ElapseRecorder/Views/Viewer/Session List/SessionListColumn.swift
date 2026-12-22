@@ -10,11 +10,13 @@ struct SessionListColumn: View {
 
     @State private var collapsedSessionDaySections: [SessionDaySection.ID] = []
     @State private var sessionPendingDeletion: CaptureSessionSummary?
+    @FocusState private var focusedList: UUID?
+    @Environment(\.luminareFormSpacing) private var formSpacing
 
     var body: some View {
         Group {
             if let app = store.selectedBundleIdentifier {
-                VStack(spacing: 12) {
+                VStack(spacing: 0) {
                     Button {
                         if !store.isShowingFlatGallery { store.send(.sessionListSelectionChanged(.flat)) }
                     } label: {
@@ -23,6 +25,7 @@ struct SessionListColumn: View {
                     .buttonStyle(.luminare(tinted: store.isShowingFlatGallery))
                     .luminareContentSize(hasFixedHeight: true)
                     .accessibilityAddTraits(store.isShowingFlatGallery ? .isSelected : [])
+                    .padding([.horizontal, .top], 16)
 
                     if store.isLoadingSessions {
                         ProgressView("Loading sessions…")
@@ -30,12 +33,10 @@ struct SessionListColumn: View {
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 12)
                     } else if !store.sessions.isEmpty {
-                        sessionList.id(app)
+                        sessionGroups.id(app)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding(.horizontal, 12)
-                .padding(.top, 16)
             } else {
                 ContentUnavailableView(
                     "Choose an App",
@@ -63,47 +64,82 @@ struct SessionListColumn: View {
         }
     }
 
-    private var sessionList: some View {
-        LuminareSection {
-            LibraryList(rows: rows, selection: store.selectedSessionID) { session in
-                if let session {
-                    store.send(.sessionListSelectionChanged(.session(id: session.id)))
-                } else if store.selectedSessionID != nil {
-                    store.send(.sessionListSelectionChanged(nil))
-                }
-            } row: { session in
-                sessionRow(session, isRecording: session.endedAt == nil)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-            } header: { day in
-                let expanded = $collapsedSessionDaySections[contains: day].negate()
-                Button {
-                    expanded.wrappedValue.toggle()
-                } label: {
-                    HStack {
-                        Text(day, format: .dateTime.year().month().day())
-                        Spacer()
-                        Image(systemSymbol: expanded.wrappedValue ? .chevronDown : .chevronRight)
-                            .imageScale(.small)
+    private var sessionGroups: some View {
+        let active = activeSessions
+        let days = sessionDaySections
+        return ScrollViewReader { proxy in
+            LuminareForm {
+                LazyVStack(spacing: formSpacing) {
+                    if !active.isEmpty {
+                        LuminareSection { sessionList(active) }
+                            .id(active.first?.id)
                     }
-                    .contentShape(.rect)
+                    ForEach(days) { section in
+                        let expanded = $collapsedSessionDaySections[contains: section.day].negate()
+                        if expanded.wrappedValue {
+                            LuminareSection {
+                                sessionList(section.sessions)
+                            } header: {
+                                dayHeader(section.day, expanded: expanded)
+                            }
+                            .id(section.sessions.first?.id)
+                        } else {
+                            dayHeader(section.day, expanded: expanded)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 10)
+                        }
+                    }
                 }
-                .buttonStyle(.plain)
             }
-            .luminareListItemHeight(46)
-            .luminareListFixedHeight(until: nil)
+            .onKeyPress(keys: [.upArrow, .downArrow]) { key in
+                // Each date has its own table; treat visible days as one keyboard sequence.
+                let groups = [active] + days.compactMap { collapsedSessionDaySections.contains($0.day) ? nil : $0.sessions }
+                let sessions = groups.joined()
+                let previous = sessions.firstIndex { $0.id == store.selectedSessionID }
+                let next: CaptureSessionSummary?
+                if key.key == .downArrow {
+                    next = previous.map { sessions[sessions.index(after: $0)...].first } ?? sessions.first
+                } else if let previous {
+                    next = sessions[..<previous].last
+                } else {
+                    next = sessions.last
+                }
+                guard let next else { return .handled }
+                select(next)
+                let groupID = groups.first { group in group.contains { $0.id == next.id } }?.first?.id
+                proxy.scrollTo(groupID)
+                focusedList = groupID
+                return .handled
+            }
         }
     }
 
-    private var rows: [LibraryRow<Date, CaptureSessionSummary>] {
-        var rows: [LibraryRow<Date, CaptureSessionSummary>] = activeSessions.map { .item($0) }
-        for section in sessionDaySections {
-            rows.append(.heading(section.day))
-            if !collapsedSessionDaySections.contains(section.day) {
-                rows.append(contentsOf: section.sessions.lazy.map { .item($0) })
+    private func dayHeader(_ day: Date, expanded: Binding<Bool>) -> some View {
+        Button {
+            expanded.wrappedValue.toggle()
+        } label: {
+            HStack {
+                Text(day, format: .dateTime.year().month().day()).fontWeight(.medium)
+                Spacer()
+                Image(systemSymbol: expanded.wrappedValue ? .chevronDown : .chevronRight)
+                    .imageScale(.small)
             }
+            .contentShape(.rect)
         }
-        return rows
+        .buttonStyle(.plain)
+    }
+
+    private func sessionList(_ sessions: [CaptureSessionSummary]) -> some View {
+        LibraryList(items: sessions, selection: store.selectedSessionID, onSelect: select) { session in
+            sessionRow(session, isRecording: session.endedAt == nil)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+        }
+        .focused($focusedList, equals: sessions[0].id)
+    }
+
+    private func select(_ session: CaptureSessionSummary?) {
+        store.send(.sessionListSelectionChanged(session.map { .session(id: $0.id) }))
     }
 
     @ViewBuilder

@@ -30,21 +30,20 @@ struct TimelineGraphView: View {
             )
         } else {
             let selected = selectedRow
-            LuminareSection {
-                LibraryList(items: events, selection: selected, onSelect: select) { event in
-                    event.windowID != nil
-                } row: { event in
-                    TimelineEventRow(event: event, tracks: tracks, isSelected: event.id == selected) { id in
-                        store.send(.windowPickerSelectionChanged(.window(id: id)))
+            GeometryReader { viewport in
+                LuminareSection {
+                    LibraryList(items: events, selection: selected, onSelect: select) { event in
+                        event.windowID != nil
+                    } row: { event in
+                        TimelineEventRow(event: event, tracks: tracks, isSelected: event.id == selected) { id in
+                            store.send(.windowPickerSelectionChanged(.window(id: id)))
+                        }
                     }
                 }
-                // Adjacent canvases must meet, including across simultaneous events.
-                .luminareHasDividers(false)
-                .luminareListItemHeight(52)
-                .luminareListFixedHeight(until: nil)
+                // Fit short timelines to their rows. Long ones scroll inside the section's border.
+                .luminareListFixedHeight(until: max(0, viewport.size.height - 2))
             }
-            .padding(12)
-            .padding(.top, 4)
+            .padding(16)
         }
     }
 
@@ -106,7 +105,7 @@ private struct TimelineEventRow: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .contentShape(.rect)
     }
 

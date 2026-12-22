@@ -29,6 +29,8 @@ struct CaptureSettingsView: View {
                     )) {
                         ForEach(CaptureMode.allCases, id: \.self) { mode in
                             (mode == .auto ? Text("Auto") : Text("Manual"))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                                 .accessibilityAddTraits(config.captureMode == mode ? .isSelected : [])
                         }
                     }
@@ -36,7 +38,7 @@ struct CaptureSettingsView: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Capture Mode")
                     captureButton(config)
-                        .luminareContentSize(aspectRatio: 3, contentMode: .fit, hasFixedHeight: true)
+                        .luminareContentSize(aspectRatio: 2.75, contentMode: .fit, hasFixedHeight: true)
                 }
                 .luminareContentSize(hasFixedHeight: true)
                 .luminareRoundingBehavior(bottom: true)

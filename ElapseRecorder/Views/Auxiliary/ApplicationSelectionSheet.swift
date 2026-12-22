@@ -13,7 +13,6 @@ struct ApplicationSelectionSheet: View {
     let source: Source
     @Binding private var isPresented: Bool
     @State private var model: ApplicationSelectionModel
-    @State private var focusedID: String?
     @State private var catalog = ApplicationCatalog()
     @State private var isImporting = false
     @State private var importError: String?
@@ -32,16 +31,15 @@ struct ApplicationSelectionSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             LuminarePane {
-                LuminareSection {
-                    if model.visibleGroups.isEmpty {
-                        emptyResults.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        if !isAdding { columnTitles }
-                        applicationList
+                if model.visibleGroups.isEmpty {
+                    emptyResults.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    LuminareForm {
+                        ForEach(model.visibleGroups) { group in
+                            applicationList(group)
+                        }
                     }
-                    selectionBar
                 }
-                .padding([.horizontal, .top], 16)
             } header: {
                 HStack(spacing: 10) {
                     (isAdding ? Text("Whitelist Applications") : Text("Select Apps"))
@@ -59,6 +57,11 @@ struct ApplicationSelectionSheet: View {
                 .labelStyle(.iconOnly)
             }
 
+            Divider()
+
+            selectionBar
+                .luminareCornerRadius(8)
+                .padding([.horizontal, .top], 16)
             HStack(spacing: 8) {
                 searchField
                 Spacer(minLength: 0)
@@ -75,6 +78,7 @@ struct ApplicationSelectionSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(isAdding && model.selection.isEmpty)
             }
+            .luminareCornerRadius(8)
             .padding(16)
         }
         .frame(width: 560, height: isAdding ? 500 : 430)
@@ -82,9 +86,6 @@ struct ApplicationSelectionSheet: View {
             if let captures { model.updateCaptures(captures) }
         }
         .onChange(of: excludedIDs) { model.update(catalog.groups, excluding: excludedIDs) }
-        .onChange(of: model.matchingIDs) {
-            if let focusedID, !model.matchingIDs.contains(focusedID) { self.focusedID = nil }
-        }
         .task {
             guard isAdding else { return }
             refreshRunning()
@@ -117,77 +118,53 @@ struct ApplicationSelectionSheet: View {
             Spacer()
             metrics(for: nil)
         }
-        .padding(.horizontal, 8)
-        .frame(minHeight: 26)
         .fontWeight(.medium)
-        .foregroundStyle(.secondary)
     }
 
-    private var rows: [LibraryRow<ApplicationSelectionModel.Group.Origin, ApplicationSelectionModel.Item>] {
-        var rows: [LibraryRow<ApplicationSelectionModel.Group.Origin, ApplicationSelectionModel.Item>] = []
-        for group in model.visibleGroups {
-            if group.id.title != nil { rows.append(.heading(group.id)) }
-            rows.append(contentsOf: group.items.lazy.map { .item($0, selectable: model.selectableIDs.contains($0.id)) })
+    private func applicationList(_ group: ApplicationSelectionModel.Group) -> some View {
+        let rows = group.items.map { LibraryRow($0, isSelectable: model.selectableIDs.contains($0.id)) }
+        let selected = Binding {
+            Set(rows.lazy.filter { model.selection.contains($0.id) })
+        } set: { selection in
+            model.replaceSelection(in: group, with: Set(selection.lazy.map(\.id)))
         }
-        return rows
-    }
-
-    private var applicationList: some View {
-        LibraryList(rows: rows, selection: focusedID) { item in
-            focusedID = item?.id
-        } row: { item in
-            HStack(spacing: 8) {
-                applicationRow(item)
-                if let capture = model.captureSummaries[item.id] { metrics(for: capture) }
+        return LuminareSection {
+            LuminareList(items: .constant(rows), selection: selected, id: \.id) { entry in
+                let row = entry.wrappedValue
+                applicationRow(row.item, isAdded: !row.isSelectable)
+                    .selectionDisabled(!row.isSelectable)
             }
-            .padding(.horizontal, 12)
-        } header: { origin in
-            if let title = origin.title { Text(title) }
-        }
-        .luminareListFixedHeight(until: nil)
-        .onKeyPress(.space) {
-            guard let focusedID, model.matchingIDs.contains(focusedID) else { return .ignored }
-            model.setSelected(!model.selection.contains(focusedID), id: focusedID)
-            return .handled
+            // Filtering can remove thousands of points of rows in one keystroke.
+            .transaction(value: model.searchText) { $0.disablesAnimations = true }
+            .moveDisabled(true)
+            .luminareRoundingBehavior(top: true, bottom: true)
+        } header: {
+            if let title = group.id.title {
+                Text(title).fontWeight(.medium)
+            } else {
+                columnTitles
+            }
         }
     }
 
-    private func applicationRow(_ item: ApplicationSelectionModel.Item) -> some View {
-        let enabled = model.selectableIDs.contains(item.id)
-        let selected = Binding(
-            get: { !enabled || model.selection.contains(item.id) },
-            set: { model.setSelected($0, id: item.id) }
-        )
-        // A checkbox with a two-line label aligns to the first baseline instead of the row center.
-        return HStack(spacing: 6) {
-            Toggle(item.displayName, isOn: selected)
-                .toggleStyle(.checkbox)
-                .labelsHidden()
-                .accessibilityHint(Text(item.id))
-            Button {
-                selected.wrappedValue.toggle()
-            } label: {
-                HStack(spacing: 10) {
-                    ApplicationIcon(url: item.appURL)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.displayName).help(item.displayName)
-                        Text(item.id)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                            .help(item.id)
-                    }
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if !enabled {
-                        Text("Added").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .contentShape(Rectangle())
+    private func applicationRow(_ item: ApplicationSelectionModel.Item, isAdded: Bool) -> some View {
+        HStack(spacing: 10) {
+            ApplicationIcon(url: item.appURL)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.displayName).help(item.displayName)
+                Text(item.id)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .help(item.id)
             }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if isAdded { Text("Added").font(.caption).foregroundStyle(.secondary) }
+            if let capture = model.captureSummaries[item.id] { metrics(for: capture) }
         }
-        .disabled(!enabled)
+        .padding(.horizontal, 12)
+        .accessibilityElement(children: .combine)
     }
 
     private func metrics(for app: AppCaptureSummary?) -> some View {
@@ -219,13 +196,11 @@ struct ApplicationSelectionSheet: View {
                         .disabled(model.selection.isDisjoint(with: model.matchingIDs))
                 }
                 .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
-                .luminareRoundingBehavior(bottom: true)
                 Spacer(minLength: 0)
                 Text("\(model.selection.count) applications selected")
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.trailing, 8)
     }
 
     @ViewBuilder

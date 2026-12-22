@@ -48,6 +48,8 @@ struct StorageManagementView: View {
                 summary
             }
 
+            Divider()
+
             HStack(spacing: 12) {
                 feedback
                 Spacer(minLength: 0)
@@ -59,7 +61,8 @@ struct StorageManagementView: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(store.storageOperation != nil)
             }
-            .padding([.horizontal, .bottom], 16)
+            .luminareCornerRadius(8)
+            .padding(16)
         }
         .frame(width: 560, height: 610)
         .disabled(isSelectingApps)

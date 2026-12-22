@@ -45,9 +45,10 @@ struct ViewerView: View {
                 }
             }
             if let context {
+                Divider()
                 CaptureSettingsView(context: context, actions: actions)
                     .id(context.app.id)
-                    .padding(12)
+                    .padding(16)
             }
         }
     }

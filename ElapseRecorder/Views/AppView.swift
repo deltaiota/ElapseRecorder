@@ -103,21 +103,11 @@ struct AppView: View {
     }
 
     private var moreApps: some View {
-        let button = Button {
+        Button("More Apps…", systemSymbol: .plusApp) {
             isShowingApplicationSelection = true
-        } label: {
-            Label("More Apps…", systemSymbol: .plusApp)
-                .frame(maxWidth: .infinity)
         }
-        return Group {
-            if #available(macOS 26.0, *) {
-                button.buttonStyle(.glassProminent)
-            } else {
-                button.buttonStyle(.luminare(tinted: true))
-                    .luminareContentSize(hasFixedHeight: true)
-            }
-        }
-        .controlSize(.extraLarge)
+        .buttonStyle(.luminare(tinted: true))
+        .luminareContentSize(hasFixedHeight: true)
     }
 
     private func recordingPermissionHint() -> some View {

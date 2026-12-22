@@ -81,6 +81,14 @@ nonisolated struct ApplicationSelectionModel {
         }
     }
 
+    /// A native list replaces its entire selection. Other sources and filtered-out apps
+    /// still belong to the pending selection when this group changes.
+    mutating func replaceSelection(in group: Group, with ids: Set<String>) {
+        for app in group.items where matchingIDs.contains(app.id) {
+            setSelected(ids.contains(app.id), id: app.id)
+        }
+    }
+
     mutating func setAllMatching(_ selected: Bool) {
         if selected {
             selection.formUnion(matchingIDs)

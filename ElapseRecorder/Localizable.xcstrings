@@ -1807,12 +1807,12 @@
         }
       }
     },
-    "Deselect All Matches" : {
+    "Deselect Matches" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deselect All Matches"
+            "value" : "Deselect Matches"
           }
         },
         "zh-Hans" : {
@@ -3718,22 +3718,6 @@
         }
       }
     },
-    "Select All Matches" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select All Matches"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全选匹配项"
-          }
-        }
-      }
-    },
     "Select Apps" : {
       "localizations" : {
         "en" : {
@@ -3762,6 +3746,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择应用…"
+          }
+        }
+      }
+    },
+    "Select Matches" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select Matches"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全选匹配项"
           }
         }
       }

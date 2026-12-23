@@ -41,27 +41,33 @@ struct ApplicationSelectionSheet: View {
                     }
                 }
             } header: {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     (isAdding ? Text("Whitelist Applications") : Text("Select Apps"))
                         .font(.title2.weight(.semibold))
                     Spacer()
                     if isAdding {
-                        Button("Refresh", systemSymbol: .arrowCounterclockwise) { refreshRunning() }
+                        Button("Refresh", systemSymbol: .arrowCounterclockwise, action: refreshRunning)
+                            .labelStyle(.iconOnly)
                             .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
                             .help("Refresh")
-                        Button("Choose App Files…", systemSymbol: .folderBadgePlus) { isImporting = true }
-                            .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
-                            .help("Choose App Files…")
+                        Button { isImporting = true } label: {
+                            Label("Choose App Files…", systemSymbol: .folderBadgePlus)
+                                .padding(.horizontal, 10)
+                        }
+                        .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
                     }
                 }
-                .labelStyle(.iconOnly)
+                .luminareMinHeight(32)
+                .padding(.trailing, 8)
             }
 
             Divider()
 
-            selectionBar
-                .luminareCornerRadius(8)
-                .padding([.horizontal, .top], 16)
+            if let importError {
+                Label(importError, systemSymbol: .exclamationmarkTriangle)
+                    .foregroundStyle(.orange)
+                    .padding([.horizontal, .top], 16)
+            }
             HStack(spacing: 8) {
                 searchField
                 Spacer(minLength: 0)
@@ -122,6 +128,7 @@ struct ApplicationSelectionSheet: View {
     }
 
     private func applicationList(_ group: ApplicationSelectionModel.Group) -> some View {
+        let isFirst = group.id == model.visibleGroups.first?.id
         let rows = group.items.map { LibraryRow($0, isSelectable: model.selectableIDs.contains($0.id)) }
         let selected = Binding {
             Set(rows.lazy.filter { model.selection.contains($0.id) })
@@ -129,6 +136,7 @@ struct ApplicationSelectionSheet: View {
             model.replaceSelection(in: group, with: Set(selection.lazy.map(\.id)))
         }
         return LuminareSection {
+            if isFirst { selectionActions }
             LuminareList(items: .constant(rows), selection: selected, id: \.id) { entry in
                 let row = entry.wrappedValue
                 applicationRow(row.item, isAdded: !row.isSelectable)
@@ -137,12 +145,14 @@ struct ApplicationSelectionSheet: View {
             // Filtering can remove thousands of points of rows in one keystroke.
             .transaction(value: model.searchText) { $0.disablesAnimations = true }
             .moveDisabled(true)
-            .luminareRoundingBehavior(top: true, bottom: true)
+            .luminareRoundingBehavior(top: !isFirst, bottom: true)
         } header: {
-            if let title = group.id.title {
-                Text(title).fontWeight(.medium)
-            } else {
-                columnTitles
+            HStack(alignment: .firstTextBaseline) {
+                Text(group.id.title).fontWeight(.medium)
+                if isFirst {
+                    Spacer()
+                    selectionCount
+                }
             }
         }
     }
@@ -181,24 +191,29 @@ struct ApplicationSelectionSheet: View {
         .minimumScaleFactor(0.8)
     }
 
-    private var selectionBar: some View {
-        let select: LocalizedStringKey = model.isFiltering ? "Select All Matches" : "Select All"
-        let deselect: LocalizedStringKey = model.isFiltering ? "Deselect All Matches" : "Deselect All"
-        return VStack(alignment: .leading, spacing: 8) {
-            if let importError {
-                Label(importError, systemSymbol: .exclamationmarkTriangle).foregroundStyle(.orange)
+    private var selectionCount: Text {
+        Text("\(model.selection.count) applications selected").monospacedDigit()
+    }
+
+    private var selectionActions: some View {
+        let select: LocalizedStringKey = model.isFiltering ? "Select Matches" : "Select All"
+        let deselect: LocalizedStringKey = model.isFiltering ? "Deselect Matches" : "Deselect All"
+        return HStack(spacing: 8) {
+            LuminareButtonRow {
+                Button { model.setAllMatching(true) } label: { Text(select).padding(.horizontal, 6) }
+                    .disabled(model.matchingIDs.isSubset(of: model.selection))
+                Button { model.setAllMatching(false) } label: { Text(deselect).padding(.horizontal, 6) }
+                    .disabled(model.selection.isDisjoint(with: model.matchingIDs))
             }
-            HStack(spacing: 8) {
-                LuminareButtonRow {
-                    Button { model.setAllMatching(true) } label: { Text(select).padding(.horizontal, 8) }
-                        .disabled(model.matchingIDs.isSubset(of: model.selection))
-                    Button { model.setAllMatching(false) } label: { Text(deselect).padding(.horizontal, 8) }
-                        .disabled(model.selection.isDisjoint(with: model.matchingIDs))
-                }
-                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
-                Spacer(minLength: 0)
-                Text("\(model.selection.count) applications selected")
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .luminareContentSize(hasFixedHeight: true)
+            .luminareRoundingBehavior(top: true)
+            if !isAdding {
+                metrics(for: nil)
+                    .fontWeight(.medium)
                     .foregroundStyle(.secondary)
+                    .padding(.trailing, 8)
             }
         }
     }
@@ -206,7 +221,12 @@ struct ApplicationSelectionSheet: View {
     @ViewBuilder
     private var emptyResults: some View {
         if !model.groups.isEmpty {
-            ContentUnavailableView("No matching applications", systemSymbol: .appDashed, description: Text("Try a different application name or bundle identifier."))
+            ContentUnavailableView {
+                Label("No matching applications", systemSymbol: .appDashed)
+            } description: {
+                Text("Try a different application name or bundle identifier.")
+                if !model.selection.isEmpty { selectionCount }
+            }
         } else {
             ContentUnavailableView("No applications available", systemSymbol: .appDashed, description: isAdding ? Text("Choose application files manually if the application you want is not listed.") : nil)
         }
@@ -252,12 +272,12 @@ struct ApplicationSelectionSheet: View {
 }
 
 private extension ApplicationSelectionModel.Group.Origin {
-    var title: LocalizedStringKey? {
+    var title: LocalizedStringKey {
         switch self {
         case .chosen: "Chosen Applications"
         case .running: "Running Applications"
         case .installed: "Installed Applications"
-        case .captures: nil
+        case .captures: "Apps"
         }
     }
 }

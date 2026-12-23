@@ -12,6 +12,8 @@ struct SessionListColumn: View {
     @State private var sessionPendingDeletion: CaptureSessionSummary?
     @FocusState private var focusedList: UUID?
     @Environment(\.luminareFormSpacing) private var formSpacing
+    @Environment(\.luminareAnimation) private var animation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -76,18 +78,13 @@ struct SessionListColumn: View {
                     }
                     ForEach(days) { section in
                         let expanded = $collapsedSessionDaySections[contains: section.day].negate()
-                        if expanded.wrappedValue {
-                            LuminareSection {
-                                sessionList(section.sessions)
-                            } header: {
-                                dayHeader(section.day, expanded: expanded)
-                            }
-                            .id(section.sessions.first?.id)
-                        } else {
+                        LuminareSection {
+                            if expanded.wrappedValue { sessionList(section.sessions) }
+                        } header: {
                             dayHeader(section.day, expanded: expanded)
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 10)
                         }
+                        .luminareBorderedStates(expanded.wrappedValue ? .default : .none)
+                        .id(section.sessions.first?.id)
                     }
                 }
             }
@@ -116,17 +113,22 @@ struct SessionListColumn: View {
 
     private func dayHeader(_ day: Date, expanded: Binding<Bool>) -> some View {
         Button {
-            expanded.wrappedValue.toggle()
+            withAnimation(reduceMotion ? nil : animation) {
+                expanded.wrappedValue.toggle()
+            }
         } label: {
             HStack {
                 Text(day, format: .dateTime.year().month().day()).fontWeight(.medium)
                 Spacer()
-                Image(systemSymbol: expanded.wrappedValue ? .chevronDown : .chevronRight)
+                Image(systemSymbol: .chevronRight)
                     .imageScale(.small)
+                    .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
+                    .accessibilityHidden(true)
             }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityValue(expanded.wrappedValue ? Text("Expanded") : Text("Collapsed"))
     }
 
     private func sessionList(_ sessions: [CaptureSessionSummary]) -> some View {

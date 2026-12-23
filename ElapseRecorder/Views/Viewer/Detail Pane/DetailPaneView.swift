@@ -71,6 +71,7 @@ struct DetailPaneView: View {
             Spacer(minLength: 0)
             if store.windowPickerSelection != nil, !store.windows.isEmpty { windowPicker }
         }
+        .padding(.trailing, 4) // LuminarePane supplies the other 8pt of the gallery's 12pt inset.
     }
 
     private var windowPicker: some View {

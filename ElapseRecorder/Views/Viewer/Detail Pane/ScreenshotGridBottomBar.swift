@@ -14,7 +14,6 @@ struct ScreenshotGridBottomBar: View {
 
     @State private var shrinkAnimationTrigger = 0
     @State private var growAnimationTrigger = 0
-    @State private var latestAnimationTrigger = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,26 +21,26 @@ struct ScreenshotGridBottomBar: View {
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    navigation
-                    interval()
+                    zoomControls
+                    interval
                     Spacer(minLength: 0)
-                    exportButton
+                    actions
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
-                        navigation
-                        interval()
+                        zoomControls
+                        interval
                     }
                     Spacer(minLength: 0)
-                    exportButton
+                    actions
                 }
-                VStack(spacing: 8) {
-                    navigation
-                    HStack {
-                        interval(compact: true)
+                VStack(alignment: .trailing, spacing: 8) {
+                    HStack(spacing: 12) {
+                        zoomControls
                         Spacer(minLength: 0)
-                        exportButton
+                        interval
                     }
+                    actions
                 }
             }
             .padding(12)
@@ -49,13 +48,24 @@ struct ScreenshotGridBottomBar: View {
         .background(.bar)
     }
 
-    private var exportButton: some View {
-        Button(action: onExport) {
-            Text(exportTitle).padding(.horizontal, 10)
+    private var actions: some View {
+        HStack(spacing: 8) {
+            Button(action: onJumpToLatest) {
+                Label("Jump to Latest", systemSymbol: .arrowDownToLine)
+                    .padding(.horizontal, 10)
+            }
+            .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
+            Button(action: onExport) {
+                Label(exportTitle, systemSymbol: .squareAndArrowUp)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 10)
+            }
+            .buttonStyle(.luminare(tinted: true))
+            .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
+            .disabled(isExportDisabled)
         }
-        .buttonStyle(.luminare(tinted: true))
-        .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
-        .disabled(isExportDisabled)
+        .layoutPriority(1)
     }
 
     private var exportTitle: String {
@@ -64,75 +74,62 @@ struct ScreenshotGridBottomBar: View {
         return String(localized: "Export…")
     }
 
-    private var navigation: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 6) {
-                Button {
-                    gridItemSize = gridItemSize.steppedDown()
-                    shrinkAnimationTrigger += 1
-                } label: {
-                    Image(systemSymbol: .photo)
-                        .imageScale(.small)
-                        .symbolEffect(.bounce, value: shrinkAnimationTrigger)
-                }
-                .buttonStyle(.luminareIcon)
-                .keyboardShortcut("-", modifiers: .command)
-                .disabled(gridItemSize.isAtMinimum)
-                .accessibilityLabel("Smaller thumbnails")
-                .help("Smaller thumbnails")
-
-                Slider(
-                    value: Binding(
-                        get: { gridItemSize.value },
-                        set: { gridItemSize = GridItemSize($0) }
-                    ),
-                    in: GridItemSize.minimum ... GridItemSize.maximum
-                )
-                .frame(minWidth: 64, idealWidth: 72, maxWidth: 110)
-                .accessibilityLabel("Thumbnail size")
-
-                Button {
-                    gridItemSize = gridItemSize.steppedUp()
-                    growAnimationTrigger += 1
-                } label: {
-                    Image(systemSymbol: .photo)
-                        .imageScale(.large)
-                        .symbolEffect(.bounce, value: growAnimationTrigger)
-                }
-                .buttonStyle(.luminareIcon)
-                .keyboardShortcut("=", modifiers: .command)
-                .disabled(gridItemSize.isAtMaximum)
-                .accessibilityLabel("Larger thumbnails")
-                .help("Larger thumbnails")
-            }
-            .background {
-                // The visible buttons carry Cmd+= (larger) and Cmd+- (smaller).
-                // This hidden alias adds Cmd+Shift+= / numpad "+" as a second zoom-in binding.
-                Button("Zoom In") { gridItemSize = gridItemSize.steppedUp() }
-                    .keyboardShortcut("+", modifiers: .command)
-                    .opacity(0)
-                    .accessibilityHidden(true)
-            }
-
+    private var zoomControls: some View {
+        HStack(spacing: 6) {
             Button {
-                onJumpToLatest()
-                latestAnimationTrigger += 1
+                gridItemSize = gridItemSize.steppedDown()
+                shrinkAnimationTrigger += 1
             } label: {
-                Label("Jump to Latest", systemSymbol: .arrowDownToLine)
-                    .labelStyle(.iconOnly)
-                    .symbolEffect(.wiggle.byLayer, value: latestAnimationTrigger)
+                Image(systemSymbol: .photo)
+                    .imageScale(.small)
+                    .symbolEffect(.bounce, value: shrinkAnimationTrigger)
             }
             .buttonStyle(.luminareIcon)
-            .help("Jump to latest")
+            .keyboardShortcut("-", modifiers: .command)
+            .disabled(gridItemSize.isAtMinimum)
+            .accessibilityLabel("Smaller thumbnails")
+            .help("Smaller thumbnails")
+
+            Slider(
+                value: Binding(
+                    get: { gridItemSize.value },
+                    set: { gridItemSize = GridItemSize($0) }
+                ),
+                in: GridItemSize.minimum ... GridItemSize.maximum
+            )
+            .frame(minWidth: 64, idealWidth: 72, maxWidth: 110)
+            .accessibilityLabel("Thumbnail size")
+
+            Button {
+                gridItemSize = gridItemSize.steppedUp()
+                growAnimationTrigger += 1
+            } label: {
+                Image(systemSymbol: .photo)
+                    .imageScale(.large)
+                    .symbolEffect(.bounce, value: growAnimationTrigger)
+            }
+            .buttonStyle(.luminareIcon)
+            .keyboardShortcut("=", modifiers: .command)
+            .disabled(gridItemSize.isAtMaximum)
+            .accessibilityLabel("Larger thumbnails")
+            .help("Larger thumbnails")
+        }
+        .background {
+            // The visible buttons carry Cmd+= (larger) and Cmd+- (smaller).
+            // This hidden alias adds Cmd+Shift+= / numpad "+" as a second zoom-in binding.
+            Button("Zoom In") { gridItemSize = gridItemSize.steppedUp() }
+                .keyboardShortcut("+", modifiers: .command)
+                .opacity(0)
+                .accessibilityHidden(true)
         }
     }
 
     @ViewBuilder
-    private func interval(compact: Bool = false) -> some View {
+    private var interval: some View {
         if let averageInterval {
             Label {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    if !compact { Text("Average interval") }
+                    Text("Average interval")
                     Text(averageInterval, format: .number.precision(.fractionLength(2)))
                         .monospacedDigit()
                     Text("s", comment: "Time unit suffix for seconds")

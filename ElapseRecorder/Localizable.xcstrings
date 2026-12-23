@@ -1353,6 +1353,22 @@
         }
       }
     },
+    "Collapsed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapsed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已收起"
+          }
+        }
+      }
+    },
     "Compact" : {
       "localizations" : {
         "en" : {
@@ -1967,6 +1983,22 @@
         }
       }
     },
+    "Expanded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expanded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已展开"
+          }
+        }
+      }
+    },
     "Export %lld Selected…" : {
       "localizations" : {
         "en" : {
@@ -2284,22 +2316,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "完整性清理"
-          }
-        }
-      }
-    },
-    "Jump to latest" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jump to latest"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳转到最新"
           }
         }
       }

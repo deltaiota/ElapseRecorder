@@ -16,6 +16,7 @@ struct ApplicationSelectionSheet: View {
     @State private var catalog = ApplicationCatalog()
     @State private var isImporting = false
     @State private var importError: String?
+    @FocusState private var searchFocused: Bool
 
     init(source: Source, isPresented: Binding<Bool>) {
         self.source = source
@@ -69,13 +70,15 @@ struct ApplicationSelectionSheet: View {
                     .padding([.horizontal, .top], 16)
             }
             HStack(spacing: 8) {
-                searchField
+                LuminareSearchField("Search Applications", text: $model.searchText)
+                    .focused($searchFocused)
+                    .frame(maxWidth: 265)
                 Spacer(minLength: 0)
                 Button { isPresented = false } label: {
                     Text("Cancel").padding(.horizontal, 12)
                 }
                 .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
-                .keyboardShortcut(.cancelAction)
+                .keyboardShortcut(searchFocused ? nil : .cancelAction)
                 Button(action: confirm) {
                     (isAdding ? Text("Add to Whitelist") : Text("Done")).padding(.horizontal, 12)
                 }
@@ -104,27 +107,6 @@ struct ApplicationSelectionSheet: View {
             importApplications(result)
         }
         .fileDialogDefaultDirectory(.applicationDirectory)
-    }
-
-    private var searchField: some View {
-        ApplicationSearchField(text: $model.searchText)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(width: isAdding ? 200 : 265)
-            .background {
-                // Let only the glass deform, not the field editor or its layout slot.
-                if #available(macOS 26.0, *) {
-                    Color.clear.glassEffect(.regular.interactive())
-                }
-            }
-    }
-
-    private var columnTitles: some View {
-        HStack(spacing: 8) {
-            Text("Apps")
-            Spacer()
-            metrics(for: nil)
-        }
-        .fontWeight(.medium)
     }
 
     private func applicationList(_ group: ApplicationSelectionModel.Group) -> some View {
@@ -290,50 +272,6 @@ private struct ApplicationIcon: View {
         AppIconView(icon: icon)
             .frame(width: 32, height: 32)
             .onChange(of: url, initial: true) { icon = InstalledAppIdentity.icon(appURL: url) }
-    }
-}
-
-private struct ApplicationSearchField: NSViewRepresentable {
-    @Binding var text: String
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(text: $text)
-    }
-
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = SearchField()
-        field.placeholderString = String(localized: "Search Applications")
-        field.setAccessibilityLabel(field.placeholderString)
-        field.delegate = context.coordinator
-        return field
-    }
-
-    func updateNSView(_ field: NSSearchField, context _: Context) {
-        if field.stringValue != text { field.stringValue = text }
-    }
-
-    private final class SearchField: NSSearchField {
-        override func draw(_ dirtyRect: NSRect) {
-            if #available(macOS 26.0, *) {
-                // Disabling the bezel also lets the field editor cover the search and clear buttons.
-                cell?.drawInterior(withFrame: bounds, in: self)
-            } else {
-                super.draw(dirtyRect)
-            }
-        }
-    }
-
-    final class Coordinator: NSObject, NSSearchFieldDelegate {
-        let text: Binding<String>
-
-        init(text: Binding<String>) {
-            self.text = text
-        }
-
-        func controlTextDidChange(_ notification: Notification) {
-            guard let field = notification.object as? NSSearchField else { return }
-            text.wrappedValue = field.stringValue
-        }
     }
 }
 

@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 struct StorageManagementView: View {
     let store: StoreOf<ViewerFeature>
     @Binding private var isPresented: Bool
+    @Environment(\.luminareSectionHorizontalPadding) private var sectionPadding
     @Default(.customCaptureRootPath) private var customCaptureRootPath
     @Default(.retentionMaxAgeEnabled) private var retentionAgeEnabled
     @Default(.retentionMaxAgeDays) private var retentionAgeDays
@@ -158,9 +159,13 @@ struct StorageManagementView: View {
                 } message: {
                     Text("Completed sessions that exceed these limits will be permanently deleted.")
                 }
-            limit("Maximum age", enabled: $retentionAgeEnabled, value: $retentionAgeDays, unit: retentionAgeDays == 1 ? "day" : "days", maximum: 3650)
-            limit("Limit total size", enabled: $retentionSizeEnabled, value: $retentionSizeMegabytes, unit: "MB", maximum: Int.max / 1_000_000)
-            limit("Limit screenshot count", enabled: $retentionCountEnabled, value: $retentionMaxCount, unit: retentionMaxCount == 1 ? "screenshot" : "screenshots", maximum: Int.max)
+            Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 4) {
+                limit("Maximum age", enabled: $retentionAgeEnabled, value: $retentionAgeDays, unit: retentionAgeDays == 1 ? "day" : "days", maximum: 3650)
+                Divider()
+                limit("Limit total size", enabled: $retentionSizeEnabled, value: $retentionSizeMegabytes, unit: "MB", maximum: Int.max / 1_000_000)
+                Divider()
+                limit("Limit screenshot count", enabled: $retentionCountEnabled, value: $retentionMaxCount, unit: retentionMaxCount == 1 ? "screenshot" : "screenshots", maximum: Int.max)
+            }
         }
     }
 
@@ -172,7 +177,11 @@ struct StorageManagementView: View {
         maximum: Int
     ) -> some View {
         let bounded = Binding(get: { value.wrappedValue }, set: { value.wrappedValue = min(maximum, max(1, $0)) })
-        return LuminareCompose {
+        return GridRow {
+            Toggle(label, isOn: enabled)
+                .toggleStyle(.checkbox)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, sectionPadding)
             HStack(spacing: 6) {
                 LuminareTextField(label, value: Binding(bounded), format: .number)
                     .multilineTextAlignment(.trailing)
@@ -181,14 +190,12 @@ struct StorageManagementView: View {
                     .frame(width: 108)
                 Stepper(label, value: bounded, in: 1 ... maximum)
                     .controlSize(.small)
-                Text(unit)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 85, alignment: .leading)
             }
             .labelsHidden()
             .disabled(!enabled.wrappedValue)
-        } label: {
-            Toggle(label, isOn: enabled).toggleStyle(.checkbox)
+            Text(unit)
+                .foregroundStyle(.secondary)
+                .padding(.trailing, sectionPadding)
         }
     }
 
@@ -216,25 +223,22 @@ struct StorageManagementView: View {
     private var bulkDeletion: some View {
         LuminareSection("Delete Old Captures") {
             LuminareButton("Select Apps…", label: {
-                Text(scopeTitle)
+                deletionScope
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help(selectedNames)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                DatePicker("Sessions started before", selection: $cutoff, displayedComponents: .date)
+                    .datePickerStyle(.compact)
+                    .fixedSize()
             }, action: { isSelectingApps = true })
                 .disabled(store.apps.isEmpty)
 
-            LuminareCompose {
-                Button(role: .destructive) { isConfirmingDeletion = true } label: {
-                    Text("Delete…").padding(.horizontal, 8)
-                }
-                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
-                .luminareRoundingBehavior(top: true, bottom: true)
-                .luminareComposeIgnoreSafeArea(edges: .trailing)
-                .disabled(selectedIDs.isEmpty)
-            } label: {
-                DatePicker("Sessions started before", selection: $cutoff, displayedComponents: .date)
-                    .datePickerStyle(.compact)
+            Button(role: .destructive) { isConfirmingDeletion = true } label: {
+                Label("Delete…", systemSymbol: .trash)
             }
+            .luminareContentSize(hasFixedHeight: true)
+            .luminareRoundingBehavior(bottom: true)
+            .disabled(selectedIDs.isEmpty)
             .confirmationDialog(
                 Text("Delete Captures Before \(cutoff.formatted(date: .abbreviated, time: .omitted))"),
                 isPresented: $isConfirmingDeletion, titleVisibility: .visible
@@ -249,17 +253,30 @@ struct StorageManagementView: View {
         }
     }
 
+    @ViewBuilder
+    private var deletionScope: some View {
+        if selectedIDs.count == 1, let app = store.apps.first(where: { selectedIDs.contains($0.id) }) {
+            let identity = InstalledAppIdentity(app: app)
+            Label {
+                Text(identity.localizedName)
+            } icon: {
+                AppIconView(icon: identity.icon).frame(width: 22, height: 22)
+            }
+            .help(identity.localizedName)
+        } else {
+            Label(scopeTitle, systemSymbol: selectedIDs.isEmpty ? .appDashed : .squareGrid2x2)
+                .help(selectedNames)
+        }
+    }
+
     private var selectedNames: String {
+        guard !selectedIDs.isEmpty, selectedIDs.count <= 5 else { return scopeTitle }
         let apps = store.apps.filter { selectedIDs.contains($0.id) }
-        guard apps.count <= 5 else { return scopeTitle }
         return apps.map { InstalledAppIdentity(app: $0).localizedName }.formatted(.list(type: .and))
     }
 
     private var scopeTitle: String {
         if selectedIDs.isEmpty { return String(localized: "No apps selected") }
-        if selectedIDs.count == 1, let app = store.apps.first(where: { selectedIDs.contains($0.id) }) {
-            return InstalledAppIdentity(app: app).localizedName
-        }
         if selectedIDs.count == store.apps.count { return String(localized: "All Apps") }
         return String(localized: "\(selectedIDs.count) apps")
     }

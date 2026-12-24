@@ -61,7 +61,7 @@
       "location" : "https://github.com/KrLite/Luminare.git",
       "state" : {
         "branch" : "local",
-        "revision" : "a657221e478d79d0164b59409214415a626d192d"
+        "revision" : "f4e24c4b9b2e410654d9acd751896511b1047598"
       }
     },
     {
@@ -197,15 +197,6 @@
       "state" : {
         "revision" : "79e4b74a295b6eb74a8b585e3a39d29e70c1dbd1",
         "version" : "603.0.2"
-      }
-    },
-    {
-      "identity" : "swiftui-introspect",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/siteline/swiftui-introspect",
-      "state" : {
-        "revision" : "093fd2b4a42386420d5015f9ad7ca0d3911113ab",
-        "version" : "1.6.0"
       }
     },
     {

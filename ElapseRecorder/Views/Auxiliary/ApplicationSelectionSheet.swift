@@ -37,11 +37,14 @@ struct ApplicationSelectionSheet: View {
                 if model.visibleGroups.isEmpty {
                     emptyResults.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    LuminareForm {
+                    LuminareForm(pinsSectionHeaders: true, fixedHeader: selectionActions) {
                         ForEach(model.visibleGroups) { group in
                             applicationList(group)
                         }
                     }
+                    .luminareFormSpacing(4)
+                    // A new query can remove the pinned group and every row at the current scroll offset.
+                    .id(model.searchText)
                 }
             } header: {
                 HStack(spacing: 8) {
@@ -105,7 +108,6 @@ struct ApplicationSelectionSheet: View {
     }
 
     private func applicationList(_ group: ApplicationSelectionModel.Group) -> some View {
-        let isFirst = group.id == model.visibleGroups.first?.id
         let rows = group.items.map { LibraryRow($0, isSelectable: model.selectableIDs.contains($0.id)) }
         let selected = Binding {
             Set(rows.lazy.filter { model.selection.contains($0.id) })
@@ -113,24 +115,22 @@ struct ApplicationSelectionSheet: View {
             model.replaceSelection(in: group, with: Set(selection.lazy.map(\.id)))
         }
         return LuminareSection {
-            if isFirst { selectionActions }
             LuminareList(items: .constant(rows), selection: selected, id: \.id) { entry in
                 let row = entry.wrappedValue
                 applicationRow(row.item, isAdded: !row.isSelectable)
                     .selectionDisabled(!row.isSelectable)
             }
-            // Filtering can remove thousands of points of rows in one keystroke.
-            .transaction(value: model.searchText) { $0.disablesAnimations = true }
             .moveDisabled(true)
-            .luminareRoundingBehavior(top: !isFirst, bottom: true)
+            .luminareRoundingBehavior(top: true, bottom: true)
         } header: {
             HStack(alignment: .firstTextBaseline) {
-                Text(group.id.title).fontWeight(.medium)
-                if isFirst {
+                Text(group.id.title)
+                if !isAdding {
                     Spacer()
-                    selectionCount
+                    metrics(for: nil)
                 }
             }
+            .fontWeight(.medium)
         }
     }
 
@@ -172,7 +172,7 @@ struct ApplicationSelectionSheet: View {
         Text("\(model.selection.count) applications selected").monospacedDigit()
     }
 
-    private var selectionActions: some View {
+    private func selectionActions() -> some View {
         let select: LocalizedStringKey = model.isFiltering ? "Select Matches" : "Select All"
         let deselect: LocalizedStringKey = model.isFiltering ? "Deselect Matches" : "Deselect All"
         return HStack(spacing: 8) {
@@ -185,13 +185,13 @@ struct ApplicationSelectionSheet: View {
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .luminareContentSize(hasFixedHeight: true)
-            .luminareRoundingBehavior(top: true)
-            if !isAdding {
-                metrics(for: nil)
-                    .fontWeight(.medium)
-                    .foregroundStyle(.secondary)
-                    .padding(.trailing, 8)
-            }
+            .luminareCornerRadius(8)
+            .frame(maxWidth: Self.controlColumnWidth)
+            Spacer(minLength: 0)
+            selectionCount
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .padding(.trailing, 10)
         }
     }
 

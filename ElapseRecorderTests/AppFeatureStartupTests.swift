@@ -13,7 +13,7 @@ final class AppFeatureStartupTests: XCTestCase {
         let store = TestStore(initialState: AppFeature.State()) {
             AppFeature()
         } withDependencies: {
-            $0.dateClient.now = { Date(timeIntervalSince1970: 1000) }
+            $0.date = .constant(Date(timeIntervalSince1970: 1000))
             $0.persistenceClient.apps = { [] }
             $0.maintenanceServiceClient.startDailyRetention = { _, _ in
                 dailyRetentionStartCount.withValue { $0 += 1 }
@@ -26,22 +26,13 @@ final class AppFeatureStartupTests: XCTestCase {
                 recordingStartCount.withValue { $0 += 1 }
                 return AsyncStream { $0.finish() }
             }
-            $0.workspaceClient.events = {
-                AsyncStream { continuation in
-                    continuation.finish()
-                }
-            }
-            $0.workspaceClient.runningApplications = { [] }
         }
         store.exhaustivity = .off
 
         await store.send(.task) {
             $0.hasStarted = true
-        }
-        try? await Task.sleep(nanoseconds: 50_000_000)
-
-        await store.send(.task)
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        }.finish()
+        await store.send(.task).finish()
 
         XCTAssertEqual(recordingStartCount.value, 1)
         XCTAssertEqual(loadWhitelistCount.value, 1)
@@ -57,19 +48,20 @@ final class AppFeatureStartupTests: XCTestCase {
             isEnabled: true
         )
 
+        let applied = LockIsolated<[WhitelistedAppConfig]>([])
         let store = TestStore(initialState: AppFeature.State()) {
             AppFeature()
+        } withDependencies: {
+            $0.recordingServiceClient.applyWhitelist = { applied.setValue($0) }
         }
 
         await store.send(.savedWhitelistLoaded([config])) {
             $0.whitelistConfigs = [config]
-            $0.draftBundleIdentifier = config.bundleIdentifier
-            $0.draftDisplayName = config.displayName
-            $0.draftIntervalSeconds = config.captureInterval
+            $0.defaultCaptureInterval = config.captureInterval
         }
-        await store.receive(.captureEngine(.whitelistUpdated([config]))) {
-            $0.captureEngine.whitelist = [config.bundleIdentifier: config]
-        }
+        await store.receive(.captureEngine(.whitelistUpdated([config])))
+        await store.finish()
+        XCTAssertEqual(applied.value, [config])
     }
 
     @MainActor
@@ -82,10 +74,7 @@ final class AppFeatureStartupTests: XCTestCase {
                 requestCount.withValue { $0 += 1 }
             }
         }
-        store.exhaustivity = .off
-
-        await store.send(.requestCapturePermissionButtonTapped)
-        await store.receive(.captureEngine(.requestPermissionButtonTapped))
+        await store.send(.captureEngine(.requestPermissionButtonTapped)).finish()
         XCTAssertEqual(requestCount.value, 1)
     }
 

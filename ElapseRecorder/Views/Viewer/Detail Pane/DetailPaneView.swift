@@ -33,21 +33,21 @@ struct DetailPaneView: View {
                 galleryHeader
             }
         }
-        .disabled(store.exportStatus != nil)
+        .disabled(store.export.status != nil)
         .overlay {
-            if store.exportPhase == .preparing {
-                ExportPreparationView { store.send(.exportCancelButtonTapped) }
+            if store.export.phase == .preparing {
+                ExportPreparationView { store.send(.export(.cancelButtonTapped)) }
             }
         }
         .quickLookPreview(
             $store.quickLookURL.sending(\.quickLookURLChanged),
             in: quickLookItems
         )
-        .luminareModal(isPresented: .constant(store.exportStatus != nil)) {
-            if let status = store.exportStatus {
+        .luminareModal(isPresented: .constant(store.export.status != nil)) {
+            if let status = store.export.status {
                 ExportProgressSheet(
                     status: status,
-                    onCancel: { store.send(.exportCancelButtonTapped) }
+                    onCancel: { store.send(.export(.cancelButtonTapped)) }
                 )
             }
         }
@@ -132,16 +132,15 @@ struct DetailPaneView: View {
         return ScreenshotGridBottomBar(
             gridItemSize: $gridItemSize,
             onJumpToLatest: { store.send(.jumpToLatestRequested) },
-            isExportDisabled: selection == nil || store.isExporting || store.storageOperation != nil,
+            isExportDisabled: selection == nil || store.isMediaBusy,
             averageInterval: store.averageScreenshotInterval,
             totalCount: store.frameTotalCount,
             selectedCount: selection?.isExplicit == true ? store.selectedScreenshotIDs.count : 0,
             onExport: {
-                guard let selection = store.exportSelection else { return }
                 // A click through Finder can trigger this button without activating the app.
                 // Request focus here, not after a potentially long export preparation.
                 NSApp.activate()
-                store.send(.exportSelectionRequested(selection))
+                store.send(.exportButtonTapped)
             }
         )
     }

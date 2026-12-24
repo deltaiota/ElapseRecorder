@@ -2,30 +2,6 @@ import ComposableArchitecture
 import Foundation
 
 struct ViewerFeature: Reducer {
-    enum StorageOperation: Equatable {
-        case integritySweep
-        case waitingForSessionEnd(String)
-        case deletingApp
-        case deletingSession
-        case bulkDelete
-        case retention
-        case changeLocation
-        case movingCaptures(Double?)
-    }
-
-    enum StorageFeedback: Equatable {
-        case integrity(StorageIntegrityResult)
-        case sessionsRemoved(Int)
-        case moved(remainingOriginals: Int)
-        case failure(String)
-    }
-
-    enum ExportPhase: Equatable {
-        case preparing
-        case choosingDestination
-        case encoding(TimelapseExportStatus)
-    }
-
     @ObservableState
     struct State: Equatable {
         var apps: [AppCaptureSummary] = []
@@ -57,15 +33,9 @@ struct ViewerFeature: Reducer {
         }
 
         var extractedPreview: QuickLookImage?
-        var exportPhase: ExportPhase?
-        var isExporting: Bool { exportPhase != nil }
-        var exportStatus: TimelapseExportStatus? {
-            guard case let .encoding(status) = exportPhase else { return nil }
-            return status
-        }
-
-        var storageOperation: StorageOperation?
-        var storageFeedback: StorageFeedback?
+        var export = ExportFeature.State()
+        var storage = StorageFeature.State()
+        var isMediaBusy: Bool { export.phase != nil || storage.operation != nil }
         var isShowingFlatGallery = false
         var isLoading = false
         var errorMessage: String?
@@ -98,9 +68,7 @@ struct ViewerFeature: Reducer {
         case sessionTimelineLoaded(SessionTimeline)
         case windowSegmentSelected(windowID: UUID, segment: WindowTitleSegment)
         case windowPickerSelectionChanged(State.WindowPickerSelection?)
-        case timelineEntriesLoaded([CaptureTimelineEntry])
         case sessionListSelectionChanged(State.SessionListSelection?)
-        case flatTimelineEntriesLoaded([CaptureTimelineEntry])
         case framePageLoaded(query: FrameQuery, page: FramePage, position: FramePagePosition)
         case framePageFailed(query: FrameQuery, message: String)
         case loadMoreFramesRequested
@@ -116,47 +84,20 @@ struct ViewerFeature: Reducer {
         case previewReady(frameID: UUID, image: QuickLookImage)
         case refresh
         case revealScreenshotInFinder(ScreenshotRecord)
-        case exportSelectionRequested(FrameSelection)
-        /// Retained for direct callers with an already-bounded ad-hoc frame set.
-        case exportTimelapseRequested(frames: [ExportFrame])
-        case exportCancelButtonTapped
-        case exportPanelOpened
-        case exportPanelConfirmed
-        case exportStarted(options: ExportOptions, totalFrames: Int)
-        case exportProgressed(TimelapseExportProgress)
-        case exportCompleted(URL)
-        case exportFailed(String)
-        case exportCancelled
-        case deleteSessionButtonTapped(CaptureSessionSummary)
-        case deleteSelectedSessionButtonTapped
-        case sessionDeleted(UUID)
-        case storageManagementPresented
-        case captureLocationRequested(URL?, moveExisting: Bool)
-        case captureMoveProgress(Double)
-        case captureLocationChanged(remainingOriginals: Int)
-        case storageOperationFailed(String)
-        case runIntegritySweepButtonTapped
-        case integritySweepFinished(StorageIntegrityResult)
-        case bulkDeleteRequested(before: Date, bundleIdentifiers: Set<String>)
-        case bulkDeleteFinished(deletedSessionCount: Int)
-        case enforceRetentionRequested
-        case retentionEnforced(deletedSessionCount: Int)
+        case exportButtonTapped
+        case export(ExportFeature.Action)
+        case storageRequested(StorageFeature.Request)
+        case storage(StorageFeature.Action)
         case loadingFailed(String)
         case errorDismissed
     }
 
-    @Dependency(\.fileRevealClient) var fileReveal
-    @Dependency(\.fileStorageClient) var fileStorage
-    @Dependency(\.persistenceClient) var persistence
-    @Dependency(\.storageCoordinatorClient) var storageCoordinator
-    @Dependency(\.maintenanceServiceClient) var maintenance
-    @Dependency(\.capturePreferencesClient) var preferences
-    @Dependency(\.timelapseExportClient) var timelapseExport
-    @Dependency(\.exportPanelClient) var exportPanel
-    @Dependency(\.videoFrameExtractorClient) var videoFrameExtractor
-    @Dependency(\.thumbnailClient) var thumbnail
-    @Dependency(\.perceptualHashClient) var perceptualHash
-    @Dependency(\.date) var date
+    let export = ExportFeature()
+    let storage = StorageFeature()
 
-    nonisolated enum CancelID: Hashable { case apps, sessions, windows, timeline, page, cadence, preview, export }
+    @Dependency(\.fileRevealClient) var fileReveal
+    @Dependency(\.persistenceClient) var persistence
+    @Dependency(\.videoFrameExtractorClient) var videoFrameExtractor
+
+    nonisolated enum CancelID: Hashable { case apps, sessions, windows, timeline, page, cadence, preview }
 }

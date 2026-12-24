@@ -1,7 +1,6 @@
 import Foundation
 
 nonisolated enum CaptureEngineError: Error, Equatable, LocalizedError {
-    case screenRecordingPermissionDenied
     case sessionNotFound(UUID)
     case windowCaptureFailed(systemWindowID: Int)
     case fileWriteFailed(URL)
@@ -9,8 +8,6 @@ nonisolated enum CaptureEngineError: Error, Equatable, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .screenRecordingPermissionDenied:
-            String(localized: "Screen Recording permission is required before Elapse Recorder can capture windows.")
         case let .sessionNotFound(id):
             String(localized: "Capture session \(id.uuidString) could not be found.")
         case let .windowCaptureFailed(systemWindowID):

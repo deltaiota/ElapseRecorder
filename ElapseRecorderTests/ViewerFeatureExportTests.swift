@@ -6,6 +6,36 @@ import XCTest
 
 final class ViewerFeatureExportTests: XCTestCase {
     @MainActor
+    private func library(_ frames: [ExportFrame]) -> (state: ViewerFeature.State, persistence: PersistenceClient) {
+        let sessionID = UUID()
+        let windowID = UUID()
+        let query = FrameQuery(scope: .session(id: sessionID))
+        let records = frames.map { frame in
+            ScreenshotRecord(
+                id: UUID(), windowID: windowID, sessionID: sessionID, capturedAt: frame.capturedAt,
+                fileURL: frame.url, fileSizeBytes: 1, pixelWidth: frame.pixelWidth, pixelHeight: frame.pixelHeight,
+                perceptualHash: frame.perceptualHash, videoURL: frame.videoURL, videoFrameIndex: frame.videoFrameIndex,
+                videoPTSValue: frame.videoPTSValue, videoPTSTimescale: frame.videoPTSTimescale
+            )
+        }
+        let frozen = FrameQuery(scope: query.scope, through: records.last.map(FrameCursor.init(frame:)))
+        var state = ViewerFeature.State()
+        state.selectedSessionID = sessionID
+        state.frameQuery = query
+        state.frameTotalCount = records.count
+        var persistence = PersistenceClient.unimplemented
+        persistence.frameQuerySnapshot = { requested in
+            XCTAssertEqual(requested, query)
+            return FrameQuerySnapshot(selection: .query(frozen), count: records.count)
+        }
+        persistence.framePage = { requested, _, _ in
+            XCTAssertEqual(requested, frozen, "Subsequent passes must not incorporate newly recorded frames")
+            return FramePage(frames: records, nextCursor: nil)
+        }
+        return (state, persistence)
+    }
+
+    @MainActor
     func testExportTimelapseChoosesDestinationEncodesAndReveals() async {
         let frames = [
             ExportFrame(url: URL(filePath: "/tmp/a.heic"), pixelWidth: 800, pixelHeight: 600),
@@ -19,10 +49,11 @@ final class ViewerFeatureExportTests: XCTestCase {
                                     maxOutputDimension: 1440, timestampOverlay: true)
         // 2 source frames + 3 crossfades between them = 5 output frames.
         let totalFrames = 5
-
-        let store = TestStore(initialState: ViewerFeature.State()) {
+        let fixture = library(frames)
+        let store = TestStore(initialState: fixture.state) {
             ViewerFeature()
         } withDependencies: {
+            $0.persistenceClient = fixture.persistence
             $0.date = .constant(startedAt)
             $0.exportPanelClient.present = { _, hashes, isSelection in
                 XCTAssertEqual(hashes.count, frames.count)
@@ -46,20 +77,20 @@ final class ViewerFeatureExportTests: XCTestCase {
             $0.fileRevealClient.reveal = { url in revealed.setValue(url) }
         }
 
-        await store.send(.exportTimelapseRequested(frames: frames)) {
-            $0.exportPhase = .preparing
+        await store.send(.exportButtonTapped) {
+            $0.export.phase = .preparing
         }
-        await store.receive(\.exportPanelOpened) { $0.exportPhase = .choosingDestination }
-        await store.receive(\.exportPanelConfirmed) { $0.exportPhase = .preparing }
-        await store.receive(\.exportStarted) {
-            $0.exportPhase = .encoding(.init(options: options, totalFrames: totalFrames, emittedFrames: 0, startedAt: startedAt))
+        await store.receive(.export(.panelOpened)) { $0.export.phase = .choosingDestination }
+        await store.receive(.export(.panelConfirmed)) { $0.export.phase = .preparing }
+        await store.receive(\.export.started) {
+            $0.export.phase = .encoding(.init(options: options, totalFrames: totalFrames, emittedFrames: 0, startedAt: startedAt))
         }
         for count in [2, 5] {
-            await store.receive(\.exportProgressed) {
-                $0.exportPhase = .encoding(.init(options: options, totalFrames: totalFrames, emittedFrames: count, startedAt: startedAt))
+            await store.receive(\.export.progressed) {
+                $0.export.phase = .encoding(.init(options: options, totalFrames: totalFrames, emittedFrames: count, startedAt: startedAt))
             }
         }
-        await store.receive(\.exportCompleted) { $0.exportPhase = nil }
+        await store.receive(.export(.finished)) { $0.export.phase = nil }
         await store.finish()
         XCTAssertEqual(revealed.value, destination)
         guard let preset = saved.value else { return XCTFail("Finished export did not save its preset") }
@@ -87,28 +118,31 @@ final class ViewerFeatureExportTests: XCTestCase {
 
     @MainActor
     func testExportTimelapseCancelledWhenNoDestinationChosen() async {
-        let store = TestStore(initialState: ViewerFeature.State()) {
+        let fixture = library([ExportFrame(url: URL(filePath: "/tmp/a.heic"))])
+        let store = TestStore(initialState: fixture.state) {
             ViewerFeature()
         } withDependencies: {
+            $0.persistenceClient = fixture.persistence
             $0.exportPanelClient.present = { _, _, _ in nil }
-            $0.fileRevealClient.reveal = { _ in }
+            $0.fileRevealClient.reveal = { _ in XCTFail("A cancelled panel has no export to reveal") }
         }
 
-        await store.send(.exportTimelapseRequested(frames: [ExportFrame(url: URL(filePath: "/tmp/a.heic"))])) {
-            $0.exportPhase = .preparing
+        await store.send(.exportButtonTapped) {
+            $0.export.phase = .preparing
         }
-        await store.receive(\.exportPanelOpened) { $0.exportPhase = .choosingDestination }
-        await store.receive(\.exportCancelled) { $0.exportPhase = nil }
+        await store.receive(.export(.panelOpened)) { $0.export.phase = .choosingDestination }
+        await store.receive(.export(.finished)) { $0.export.phase = nil }
     }
 
     @MainActor
     func testExportCancelButtonCancelsInFlightExport() async {
         let startedAt = Date(timeIntervalSince1970: 2000)
         let options = ExportOptions(codec: .h264, container: .mp4, framesPerSecond: 24, interpolationFrames: 0)
-
-        let store = TestStore(initialState: ViewerFeature.State()) {
+        let fixture = library([ExportFrame(url: URL(filePath: "/tmp/a.heic")), ExportFrame(url: URL(filePath: "/tmp/b.heic"))])
+        let store = TestStore(initialState: fixture.state) {
             ViewerFeature()
         } withDependencies: {
+            $0.persistenceClient = fixture.persistence
             $0.date = .constant(startedAt)
             $0.exportPanelClient.present = { _, _, _ in
                 ExportSelection(destinationURL: URL(filePath: "/tmp/out.mp4"), options: options)
@@ -120,28 +154,28 @@ final class ViewerFeatureExportTests: XCTestCase {
             $0.fileRevealClient.reveal = { _ in XCTFail("Cancelled export was revealed") }
         }
 
-        await store.send(.exportTimelapseRequested(frames: [
-            ExportFrame(url: URL(filePath: "/tmp/a.heic")),
-            ExportFrame(url: URL(filePath: "/tmp/b.heic")),
-        ])) {
-            $0.exportPhase = .preparing
+        await store.send(.exportButtonTapped) {
+            $0.export.phase = .preparing
         }
-        await store.receive(\.exportPanelOpened) { $0.exportPhase = .choosingDestination }
-        await store.receive(\.exportPanelConfirmed) { $0.exportPhase = .preparing }
-        await store.receive(\.exportStarted) {
-            $0.exportPhase = .encoding(.init(options: options, totalFrames: 2, emittedFrames: 0, startedAt: startedAt))
+        await store.receive(.export(.panelOpened)) { $0.export.phase = .choosingDestination }
+        await store.receive(.export(.panelConfirmed)) { $0.export.phase = .preparing }
+        await store.receive(\.export.started) {
+            $0.export.phase = .encoding(.init(options: options, totalFrames: 2, emittedFrames: 0, startedAt: startedAt))
         }
-        await store.receive(\.exportProgressed) {
-            $0.exportPhase = .encoding(.init(options: options, totalFrames: 2, emittedFrames: 1, startedAt: startedAt))
+        await store.receive(\.export.progressed) {
+            $0.export.phase = .encoding(.init(options: options, totalFrames: 2, emittedFrames: 1, startedAt: startedAt))
         }
-        await store.send(.exportCancelButtonTapped) { $0.exportPhase = nil }
+        await store.send(.export(.cancelButtonTapped)) { $0.export.phase = nil }
         await store.finish()
     }
 
     @MainActor
     func testCancelWhileReadingSnapshotDoesNotPresentPanel() async {
         let started = expectation(description: "Reading the full session")
-        let store = TestStore(initialState: ViewerFeature.State()) { ViewerFeature() } withDependencies: {
+        var initial = ViewerFeature.State()
+        initial.frameQuery = FrameQuery(scope: .session(id: UUID()))
+        initial.frameTotalCount = 2
+        let store = TestStore(initialState: initial) { ViewerFeature() } withDependencies: {
             $0.fileRevealClient.reveal = { _ in XCTFail("Cancelling preparation revealed a file") }
             $0.persistenceClient.frameQuerySnapshot = { query in
                 started.fulfill()
@@ -149,11 +183,13 @@ final class ViewerFeatureExportTests: XCTestCase {
                 return FrameQuerySnapshot(selection: .query(query), count: 2)
             }
         }
-        await store.send(.exportSelectionRequested(.query(.init(scope: .session(id: UUID()))))) {
-            $0.exportPhase = .preparing
+        await store.send(.exportButtonTapped) {
+            $0.export.phase = .preparing
         }
         await fulfillment(of: [started], timeout: 1)
-        await store.send(.exportCancelButtonTapped) { $0.exportPhase = nil }
+        await store.send(.exportButtonTapped)
+        await store.send(.storageRequested(.integritySweep))
+        await store.send(.export(.cancelButtonTapped)) { $0.export.phase = nil }
         await store.finish()
     }
 
@@ -164,7 +200,10 @@ final class ViewerFeatureExportTests: XCTestCase {
             ScreenshotRecord(id: UUID(), windowID: UUID(), sessionID: UUID(), capturedAt: .distantPast,
                              fileURL: URL(filePath: "/tmp/\(index).heic"), fileSizeBytes: 1)
         }
-        let store = TestStore(initialState: ViewerFeature.State()) { ViewerFeature() } withDependencies: {
+        var initial = ViewerFeature.State()
+        initial.selectedScreenshotIDs = Set(frames.map(\.id))
+        initial.cadenceSelection = .ids(frames.map(\.id))
+        let store = TestStore(initialState: initial) { ViewerFeature() } withDependencies: {
             $0.fileRevealClient.reveal = { _ in XCTFail("Cancelling hash resolution revealed a file") }
             $0.persistenceClient.framesByID = { _ in frames }
             $0.exportPanelClient.present = { _, hashes, isSelection in
@@ -180,17 +219,19 @@ final class ViewerFeatureExportTests: XCTestCase {
                 return Self.makeImage()
             }
         }
-        await store.send(.exportSelectionRequested(.ids(frames.map(\.id)))) { $0.exportPhase = .preparing }
-        await store.receive(\.exportPanelOpened) { $0.exportPhase = .choosingDestination }
-        await store.receive(\.exportPanelConfirmed) { $0.exportPhase = .preparing }
+        await store.send(.exportButtonTapped) { $0.export.phase = .preparing }
+        await store.receive(.export(.panelOpened)) { $0.export.phase = .choosingDestination }
+        await store.receive(.export(.panelConfirmed)) { $0.export.phase = .preparing }
         await fulfillment(of: [started], timeout: 1)
-        await store.send(.exportCancelButtonTapped) { $0.exportPhase = nil }
+        await store.send(.export(.cancelButtonTapped)) { $0.export.phase = nil }
         await store.finish()
     }
 
     @MainActor
     func testFailedExportDoesNotRememberSettingsOrRevealDestination() async {
-        let store = TestStore(initialState: ViewerFeature.State()) { ViewerFeature() } withDependencies: {
+        let fixture = library([ExportFrame(url: URL(filePath: "/tmp/input.heic"))])
+        let store = TestStore(initialState: fixture.state) { ViewerFeature() } withDependencies: {
+            $0.persistenceClient = fixture.persistence
             $0.date = .constant(.distantPast)
             $0.exportPanelClient.present = { _, _, _ in
                 ExportSelection(destinationURL: URL(filePath: "/tmp/out.mp4"), options: .default)
@@ -200,10 +241,32 @@ final class ViewerFeatureExportTests: XCTestCase {
             $0.fileRevealClient.reveal = { _ in XCTFail("A failed export was revealed") }
         }
         store.exhaustivity = .off
-        await store.send(.exportTimelapseRequested(frames: [ExportFrame(url: URL(filePath: "/tmp/input.heic"))]))
-        await store.receive(\.exportFailed)
-        XCTAssertFalse(store.state.isExporting)
-        XCTAssertNotNil(store.state.errorMessage)
+        await store.send(.exportButtonTapped)
+        await store.receive(\.export.failed)
+        XCTAssertFalse(store.state.isMediaBusy)
+        XCTAssertEqual(store.state.errorMessage, CocoaError(.fileWriteOutOfSpace).localizedDescription)
+    }
+
+    @MainActor
+    func testExportDoesNotReadWhileMovingOrPresentForAnEmptySnapshot() async {
+        var state = ViewerFeature.State()
+        state.frameQuery = FrameQuery(scope: .app(bundleIdentifier: "editor"))
+        state.frameTotalCount = 1
+        state.storage.operation = .movingCaptures(0.5)
+        let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {
+            $0.persistenceClient.frameQuerySnapshot = { query in
+                FrameQuerySnapshot(selection: .query(query), count: 0)
+            }
+            $0.exportPanelClient.present = { _, _, _ in XCTFail("No frames available"); return nil }
+            $0.fileRevealClient.reveal = { _ in XCTFail("An empty snapshot cannot produce a movie") }
+        }
+        await store.send(.exportButtonTapped)
+        await store.send(.storage(.failed("Move failed"))) {
+            $0.storage.operation = nil
+            $0.storage.feedback = .failure("Move failed")
+        }
+        await store.send(.exportButtonTapped) { $0.export.phase = .preparing }
+        await store.receive(.export(.finished)) { $0.export.phase = nil }
     }
 
     @MainActor
@@ -300,9 +363,11 @@ final class ViewerFeatureExportTests: XCTestCase {
         let encodedFrames = LockIsolated<[ExportFrame]>([])
         let saved = LockIsolated<ExportPreset?>(nil)
 
-        let store = TestStore(initialState: ViewerFeature.State()) {
+        let fixture = library(frames)
+        let store = TestStore(initialState: fixture.state) {
             ViewerFeature()
         } withDependencies: {
+            $0.persistenceClient = fixture.persistence
             $0.date = .constant(Date(timeIntervalSince1970: 0))
             $0.exportPanelClient.remember = { saved.setValue($0) }
             $0.exportPanelClient.present = { _, _, _ in
@@ -316,7 +381,7 @@ final class ViewerFeatureExportTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.exportTimelapseRequested(frames: frames)).finish()
+        await store.send(.exportButtonTapped).finish()
         await store.skipReceivedActions()
 
         XCTAssertEqual(encodedFrames.value.map(\.url.lastPathComponent), ["1.heic", "2.heic", "4.heic"])
@@ -353,9 +418,11 @@ final class ViewerFeatureExportTests: XCTestCase {
         let saved = LockIsolated<ExportPreset?>(nil)
         let encodedFrames = LockIsolated<[ExportFrame]>([])
 
-        let store = TestStore(initialState: ViewerFeature.State()) {
+        let fixture = library(frames)
+        let store = TestStore(initialState: fixture.state) {
             ViewerFeature()
         } withDependencies: {
+            $0.persistenceClient = fixture.persistence
             $0.date = .constant(Date(timeIntervalSince1970: 0))
             $0.exportPanelClient.present = { _, _, _ in selection }
             $0.exportPanelClient.remember = { saved.setValue($0) }
@@ -373,7 +440,7 @@ final class ViewerFeatureExportTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.exportTimelapseRequested(frames: frames)).finish()
+        await store.send(.exportButtonTapped).finish()
         await store.skipReceivedActions()
 
         XCTAssertEqual(encodedFrames.value.map(\.videoFrameIndex), [0, 2, 4])

@@ -5,14 +5,9 @@ import XCTest
 
 final class AppFeatureWhitelistTests: XCTestCase {
     @MainActor
-    func testAddingAndRemovingDraftWhitelistPersistsChanges() async {
+    func testAddingAndRemovingWhitelistEntryPersistsNormalizedChanges() async {
         let savedConfigs = LockIsolated([[WhitelistedAppConfig]]())
-        var state = AppFeature.State()
-        state.draftBundleIdentifier = "com.example.CaptureMe"
-        state.draftDisplayName = "Capture Me"
-        state.draftIntervalSeconds = 3
-
-        let store = TestStore(initialState: state) {
+        let store = TestStore(initialState: AppFeature.State()) {
             AppFeature()
         } withDependencies: {
             $0.whitelistConfigurationClient.save = { configs in
@@ -27,19 +22,19 @@ final class AppFeatureWhitelistTests: XCTestCase {
             isEnabled: true
         )
 
-        await store.send(.addDraftWhitelistButtonTapped) {
+        var submitted = expectedConfig
+        submitted.displayName = "  Capture Me  "
+        await store.send(.addWhitelistConfigsButtonTapped([submitted])) {
             $0.whitelistConfigs = [expectedConfig]
         }
-        await store.receive(.captureEngine(.whitelistUpdated([expectedConfig]))) {
-            $0.captureEngine.whitelist = [expectedConfig.bundleIdentifier: expectedConfig]
-        }
+        await store.receive(.captureEngine(.whitelistUpdated([expectedConfig])))
+        await store.finish()
 
         await store.send(.removeWhitelistButtonTapped(expectedConfig.bundleIdentifier)) {
             $0.whitelistConfigs = []
         }
-        await store.receive(.captureEngine(.whitelistUpdated([]))) {
-            $0.captureEngine.whitelist = [:]
-        }
+        await store.receive(.captureEngine(.whitelistUpdated([])))
+        await store.finish()
 
         XCTAssertEqual(savedConfigs.value, [[expectedConfig], []])
     }
@@ -53,18 +48,18 @@ final class AppFeatureWhitelistTests: XCTestCase {
             processIdentifier: 42
         )
         var state = AppFeature.State()
-        state.captureEngine.runningApplications = [application.bundleIdentifier: application]
-        state.draftIntervalSeconds = 7
+        state.defaultCaptureInterval = 7
 
         let store = TestStore(initialState: state) {
             AppFeature()
         } withDependencies: {
-            $0.capturePermissionClient.request = { .denied }
             $0.whitelistConfigurationClient.save = { configs in
                 savedConfigs.withValue { $0.append(configs) }
             }
         }
-        store.exhaustivity = .off
+        await store.send(.captureEngine(.runningApplicationRegistered(application))) {
+            $0.captureEngine.runningApplications = [application.id: application]
+        }
 
         let expectedConfig = WhitelistedAppConfig(
             bundleIdentifier: application.bundleIdentifier,
@@ -76,9 +71,8 @@ final class AppFeatureWhitelistTests: XCTestCase {
         await store.send(.addRunningApplicationButtonTapped(application.bundleIdentifier)) {
             $0.whitelistConfigs = [expectedConfig]
         }
-        await store.receive(.captureEngine(.whitelistUpdated([expectedConfig]))) {
-            $0.captureEngine.whitelist = [expectedConfig.bundleIdentifier: expectedConfig]
-        }
+        await store.receive(.captureEngine(.whitelistUpdated([expectedConfig])))
+        await store.finish()
 
         XCTAssertEqual(savedConfigs.value, [[expectedConfig]])
     }
@@ -110,12 +104,8 @@ final class AppFeatureWhitelistTests: XCTestCase {
         await store.send(.addWhitelistConfigsButtonTapped([firstConfig, secondConfig])) {
             $0.whitelistConfigs = [firstConfig, secondConfig]
         }
-        await store.receive(.captureEngine(.whitelistUpdated([firstConfig, secondConfig]))) {
-            $0.captureEngine.whitelist = [
-                firstConfig.bundleIdentifier: firstConfig,
-                secondConfig.bundleIdentifier: secondConfig,
-            ]
-        }
+        await store.receive(.captureEngine(.whitelistUpdated([firstConfig, secondConfig])))
+        await store.finish()
 
         XCTAssertEqual(savedConfigs.value, [[firstConfig, secondConfig]])
     }
@@ -149,9 +139,8 @@ final class AppFeatureWhitelistTests: XCTestCase {
         await store.send(.whitelistEnabledChanged(config.bundleIdentifier, false)) {
             $0.whitelistConfigs = [disabledConfig]
         }
-        await store.receive(.captureEngine(.whitelistUpdated([disabledConfig]))) {
-            $0.captureEngine.whitelist = [disabledConfig.bundleIdentifier: disabledConfig]
-        }
+        await store.receive(.captureEngine(.whitelistUpdated([disabledConfig])))
+        await store.finish()
 
         let updatedConfig = WhitelistedAppConfig(
             bundleIdentifier: config.bundleIdentifier,
@@ -162,9 +151,8 @@ final class AppFeatureWhitelistTests: XCTestCase {
         await store.send(.whitelistIntervalChanged(config.bundleIdentifier, 12)) {
             $0.whitelistConfigs = [updatedConfig]
         }
-        await store.receive(.captureEngine(.whitelistUpdated([updatedConfig]))) {
-            $0.captureEngine.whitelist = [updatedConfig.bundleIdentifier: updatedConfig]
-        }
+        await store.receive(.captureEngine(.whitelistUpdated([updatedConfig])))
+        await store.finish()
 
         XCTAssertEqual(savedConfigs.value, [[disabledConfig], [updatedConfig]])
     }
@@ -187,22 +175,22 @@ final class AppFeatureWhitelistTests: XCTestCase {
         )
         var state = AppFeature.State()
         state.whitelistConfigs = [config]
-        state.captureEngine.whitelist = [config.bundleIdentifier: config]
-        state.draftIntervalSeconds = 9
-
+        state.defaultCaptureInterval = 9
+        let applied = LockIsolated([[WhitelistedAppConfig]]())
         let store = TestStore(initialState: state) {
             AppFeature()
         } withDependencies: {
             $0.whitelistConfigurationClient.save = { configs in
                 savedConfigs.withValue { $0.append(configs) }
             }
+            $0.recordingServiceClient.applyWhitelist = { configs in
+                applied.withValue { $0.append(configs) }
+            }
         }
-        store.exhaustivity = .off
 
-        await store.send(.removeViewerAppFromWhitelistButtonTapped(app))
+        await store.send(.removeWhitelistButtonTapped(app.id)) { $0.whitelistConfigs = [] }
         await store.receive(.captureEngine(.whitelistUpdated([])))
-        XCTAssertEqual(store.state.whitelistConfigs, [])
-        XCTAssertEqual(store.state.captureEngine.whitelist, [:])
+        await store.finish()
 
         let readdedConfig = WhitelistedAppConfig(
             bundleIdentifier: app.bundleIdentifier,
@@ -210,11 +198,10 @@ final class AppFeatureWhitelistTests: XCTestCase {
             captureInterval: 9,
             isEnabled: true
         )
-        await store.send(.addViewerAppToWhitelistButtonTapped(app))
+        await store.send(.addViewerAppToWhitelistButtonTapped(app)) { $0.whitelistConfigs = [readdedConfig] }
         await store.receive(.captureEngine(.whitelistUpdated([readdedConfig])))
-        XCTAssertEqual(store.state.whitelistConfigs, [readdedConfig])
-        XCTAssertEqual(store.state.captureEngine.whitelist, [readdedConfig.bundleIdentifier: readdedConfig])
-
+        await store.finish()
         XCTAssertEqual(savedConfigs.value, [[], [readdedConfig]])
+        XCTAssertEqual(applied.value, [[], [readdedConfig]])
     }
 }

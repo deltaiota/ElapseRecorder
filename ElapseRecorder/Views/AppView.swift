@@ -16,7 +16,11 @@ struct AppView: View {
 
     var body: some View {
         let viewer = store.scope(state: \.viewer, action: \.viewer)
-        let configuration = viewerCaptureConfiguration
+        let configuration = ViewerView.CaptureConfiguration(
+            whitelistConfigs: store.whitelistConfigs,
+            runningApplications: store.captureEngine.runningApplications,
+            activeSessions: store.captureEngine.activeSessions
+        )
         let actions = viewerActions
         LuminareDividedStack {
             VStack(spacing: 0) {
@@ -33,14 +37,14 @@ struct AppView: View {
 
             ViewerView(store: viewer, showsDetail: $showsDetail, captureConfiguration: configuration, actions: actions)
         }
-        .disabled(isShowingStorageManagement || isShowingApplicationSelection || viewer.exportStatus != nil)
+        .disabled(isShowingStorageManagement || isShowingApplicationSelection || viewer.export.status != nil)
         .luminareModal(isPresented: $isShowingStorageManagement) {
             StorageManagementView(store: viewer, isPresented: $isShowingStorageManagement)
         }
         .luminareModal(isPresented: $isShowingApplicationSelection) {
             ApplicationSelectionSheet(source: .whitelist(
                 excluding: Set(store.whitelistConfigs.map(\.bundleIdentifier)),
-                defaultInterval: store.draftIntervalSeconds,
+                defaultInterval: store.defaultCaptureInterval,
                 add: { store.send(.addWhitelistConfigsButtonTapped($0)) }
             ), isPresented: $isShowingApplicationSelection)
         }
@@ -58,7 +62,7 @@ struct AppView: View {
                     if store.captureEngine.permissionStatus == .denied {
                         isShowingRecordingPermissionHint = true
                     } else {
-                        store.send(.requestCapturePermissionButtonTapped)
+                        store.send(.captureEngine(.requestPermissionButtonTapped))
                     }
                 } label: {
                     Image(systemSymbol: .exclamationmarkTriangleFill)
@@ -88,10 +92,10 @@ struct AppView: View {
     private var storageActions: some View {
         LuminareButtonRow {
             Button("Manage Storage", systemSymbol: .externaldrive) {
-                store.send(.viewer(.storageManagementPresented))
+                store.send(.viewer(.storage(.presented)))
                 isShowingStorageManagement = true
             }
-            .disabled(store.viewer.isExporting || store.viewer.storageOperation != nil)
+            .disabled(store.viewer.isMediaBusy)
             Button("Reveal Captures", systemSymbol: .folder) {
                 store.send(.revealCaptureRootButtonTapped)
             }
@@ -125,7 +129,7 @@ struct AppView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack {
-                Button("Check Again") { store.send(.requestCapturePermissionButtonTapped) }
+                Button("Check Again") { store.send(.captureEngine(.requestPermissionButtonTapped)) }
                 Spacer()
                 Button("Open System Settings…") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
@@ -167,7 +171,7 @@ struct AppView: View {
             Divider()
             diagnosticCount("Active Sessions", sessions.count)
                 .font(.headline)
-            ForEach(sessions, id: \.session.id) { active in
+            ForEach(sessions, id: \.handle.sessionID) { active in
                 diagnosticSession(active)
             }
 
@@ -210,8 +214,8 @@ struct AppView: View {
         }
     }
 
-    private func diagnosticSession(_ active: CaptureEngineFeature.State.ActiveSession) -> some View {
-        let sessionID = String(active.session.id.uuidString.prefix(8))
+    private func diagnosticSession(_ active: RecordingSessionSnapshot) -> some View {
+        let sessionID = String(active.handle.sessionID.uuidString.prefix(8))
         let app = active.application
         return HStack(spacing: 9) {
             AppIconView(icon: InstalledAppIdentity(bundleIdentifier: app.bundleIdentifier, recordedName: app.displayName).icon)
@@ -268,31 +272,17 @@ struct AppView: View {
         }
     }
 
-    private var activeCaptureSessions: [CaptureEngineFeature.State.ActiveSession] {
+    private var activeCaptureSessions: [RecordingSessionSnapshot] {
         store.captureEngine.activeSessions.values
-            .filter { $0.pauseReason == nil }
+            .filter(\.isCapturing)
             .sorted { $0.config.displayName < $1.config.displayName }
-    }
-
-    private var viewerCaptureConfiguration: ViewerView.CaptureConfiguration {
-        ViewerView.CaptureConfiguration(
-            whitelistConfigs: store.whitelistConfigs,
-            activeCaptureBundleIdentifiers: Set(
-                store.captureEngine.activeSessions.compactMap { bundleIdentifier, session in
-                    session.pauseReason == nil ? bundleIdentifier : nil
-                }
-            ),
-            runningApplicationBundleIdentifiers: Set(store.captureEngine.runningApplications.keys),
-            unavailableReasonsByBundleIdentifier: store.captureEngine.activeSessions.compactMapValues(\.captureUnavailableReason),
-            pausedBundleIdentifiers: Set(store.captureEngine.activeSessions.compactMap { $1.pauseReason == nil ? nil : $0 })
-        )
     }
 
     private var viewerActions: ViewerView.Actions {
         ViewerView.Actions(
             refresh: {
-                store.send(.refreshViewerButtonTapped)
-                store.send(.refreshRunningApplicationsButtonTapped)
+                store.send(.viewer(.refresh))
+                store.send(.captureEngine(.refreshRunningApplications))
             },
             setCaptureState: { app, isEnabled in
                 store.send(.whitelistEnabledChanged(app.bundleIdentifier, isEnabled))
@@ -310,13 +300,10 @@ struct AppView: View {
                 store.send(.captureEngine(.captureStop(app.bundleIdentifier)))
             },
             removeFromWhitelist: { app in
-                store.send(.removeViewerAppFromWhitelistButtonTapped(app))
+                store.send(.removeWhitelistButtonTapped(app.id))
             },
             addToWhitelist: { app in
                 store.send(.addViewerAppToWhitelistButtonTapped(app))
-            },
-            deleteAllCaptures: { app in
-                store.send(.deleteViewerAppButtonTapped(app))
             }
         )
     }

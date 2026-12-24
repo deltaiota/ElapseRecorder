@@ -23,7 +23,8 @@ final class AppFeatureCaptureEventsTests: XCTestCase {
         let deletedCaptureApps = LockIsolated<Set<String>>([])
         var state = AppFeature.State()
         state.whitelistConfigs = [config]
-        state.captureEngine.whitelist = [config.bundleIdentifier: config]
+        state.viewer.apps = [app]
+        let applied = LockIsolated([[WhitelistedAppConfig]]())
 
         let store = TestStore(initialState: state) {
             AppFeature()
@@ -37,19 +38,21 @@ final class AppFeatureCaptureEventsTests: XCTestCase {
             $0.whitelistConfigurationClient.save = { configs in
                 savedConfigs.withValue { $0.append(configs) }
             }
+            $0.recordingServiceClient.applyWhitelist = { configs in
+                applied.withValue { $0.append(configs) }
+            }
         }
         store.exhaustivity = .off
 
-        await store.send(.deleteViewerAppButtonTapped(app))
-        await store.receive(.captureEngine(.whitelistUpdated([])))
-        await store.receive(.viewer(.refresh))
+        await store.send(.viewer(.storageRequested(.deleteApp(app.id)))).finish()
         await store.receive(.viewer(.appsLoaded([])))
         XCTAssertEqual(store.state.whitelistConfigs, [])
-        XCTAssertEqual(store.state.captureEngine.whitelist, [:])
+        XCTAssertTrue(store.state.viewer.apps.isEmpty)
+        XCTAssertEqual(applied.value, [[]])
 
         XCTAssertEqual(savedConfigs.value, [[]])
         XCTAssertEqual(deletedCaptureApps.value, [app.bundleIdentifier])
-        XCTAssertNil(store.state.viewer.storageOperation)
+        XCTAssertNil(store.state.viewer.storage.operation)
     }
 
     @MainActor
@@ -58,14 +61,19 @@ final class AppFeatureCaptureEventsTests: XCTestCase {
         let config = WhitelistedAppConfig(bundleIdentifier: app.id, displayName: app.displayName, captureInterval: 1, isEnabled: true)
         var state = AppFeature.State()
         state.whitelistConfigs = [config]
+        let handle = RecordingSessionHandle(sessionID: UUID(), bundleIdentifier: app.id, processIdentifier: 10, generation: 2)
         state.captureEngine.activeSessions[app.id] = .init(
+            handle: handle,
             application: RunningApplication(bundleIdentifier: app.id, displayName: app.displayName, processIdentifier: 10),
             config: config,
-            session: CaptureSession(id: UUID(), bundleIdentifier: app.id, displayName: app.displayName, processIdentifier: 10, startedAt: .now)
+            isCaptureInFlight: true,
+            captureUnavailableReason: nil,
+            pauseReason: nil
         )
         let deleted = LockIsolated<[Set<String>]>([])
         let store = TestStore(initialState: state) { AppFeature() } withDependencies: {
             $0.whitelistConfigurationClient.save = { _ in }
+            $0.date = .constant(.distantPast)
             $0.maintenanceServiceClient.deleteBefore = { _, ids, _ in
                 deleted.withValue { $0.append(ids) }
                 return 1
@@ -73,19 +81,24 @@ final class AppFeatureCaptureEventsTests: XCTestCase {
             $0.persistenceClient.apps = { [] }
         }
         store.exhaustivity = .off
-        await store.send(.deleteViewerAppButtonTapped(app))
+        await store.send(.viewer(.storageRequested(.deleteApp(app.id))))
         await store.receive(.captureEngine(.whitelistUpdated([])))
-        await store.send(.captureEngine(.sessionClosed("another"))).finish()
-        XCTAssertTrue(deleted.value.isEmpty)
-        XCTAssertEqual(store.state.viewer.storageOperation, .waitingForSessionEnd(app.id))
-        await store.send(.captureEngine(.sessionClosed(app.id))).finish()
+        let other = RecordingSessionHandle(sessionID: UUID(), bundleIdentifier: "another", processIdentifier: 8, generation: 1)
+        let old = RecordingSessionHandle(sessionID: UUID(), bundleIdentifier: app.id, processIdentifier: 9, generation: 1)
+        for unrelated in [other, old] {
+            await store.send(.captureEngine(.recordingServiceEvent(.sessionClosed(unrelated, endedAt: .distantPast)))).finish()
+            XCTAssertTrue(deleted.value.isEmpty)
+            XCTAssertEqual(store.state.captureEngine.activeSessions[app.id]?.handle, handle)
+        }
+        XCTAssertEqual(store.state.viewer.storage.operation, .waitingForSessionEnd(handle))
+        await store.send(.captureEngine(.recordingServiceEvent(.sessionClosed(handle, endedAt: .now)))).finish()
         await store.skipReceivedActions()
         XCTAssertEqual(deleted.value, [[app.id]])
-        XCTAssertNil(store.state.viewer.storageOperation)
+        XCTAssertNil(store.state.viewer.storage.operation)
 
-        state.viewer.exportPhase = .preparing
+        state.viewer.export.phase = .preparing
         let exporting = TestStore(initialState: state) { AppFeature() }
-        await exporting.send(.deleteViewerAppButtonTapped(app))
+        await exporting.send(.viewer(.storageRequested(.deleteApp(app.id))))
     }
 
     @MainActor
@@ -102,12 +115,12 @@ final class AppFeatureCaptureEventsTests: XCTestCase {
             $0.persistenceClient.sessions = { _ in [] }
         }
         store.exhaustivity = .off
-        await store.send(.deleteViewerAppButtonTapped(app)).finish()
+        await store.send(.viewer(.storageRequested(.deleteApp(app.id)))).finish()
         await store.skipReceivedActions()
         XCTAssertEqual(store.state.whitelistConfigs, state.whitelistConfigs)
         XCTAssertEqual(store.state.viewer.selectedBundleIdentifier, app.id)
         XCTAssertEqual(store.state.viewer.errorMessage, failure.localizedDescription)
-        XCTAssertNil(store.state.viewer.storageOperation)
+        XCTAssertNil(store.state.viewer.storage.operation)
     }
 
     @MainActor
@@ -123,34 +136,30 @@ final class AppFeatureCaptureEventsTests: XCTestCase {
             captureInterval: 1,
             isEnabled: true
         )
-        let session = CaptureSession(
-            id: UUID(),
-            bundleIdentifier: application.bundleIdentifier,
-            displayName: application.displayName,
-            processIdentifier: application.processIdentifier,
-            startedAt: Date(timeIntervalSince1970: 100)
+        let handle = RecordingSessionHandle(
+            sessionID: UUID(), bundleIdentifier: application.id, processIdentifier: application.processIdentifier, generation: 1
         )
         let record = ScreenshotRecord(
             id: UUID(),
             windowID: UUID(),
-            sessionID: session.id,
+            sessionID: handle.sessionID,
             capturedAt: Date(timeIntervalSince1970: 101),
             fileURL: URL(filePath: "/tmp/frame.heic"),
             fileSizeBytes: 1
         )
         var state = AppFeature.State()
-        state.captureEngine.activeSessions[application.bundleIdentifier] = .init(
-            application: application,
-            config: config,
-            session: session
+        state.captureEngine.activeSessions[application.id] = .init(
+            handle: handle, application: application, config: config, isCaptureInFlight: false,
+            captureUnavailableReason: .windowMinimized, pauseReason: nil
         )
         state.viewer.apps = [.init(bundleIdentifier: application.bundleIdentifier, displayName: application.displayName,
-                                   sessionCount: 1, screenshotCount: 2, lastCapturedAt: session.startedAt)]
+                                   sessionCount: 1, screenshotCount: 2, lastCapturedAt: Date(timeIntervalSince1970: 100))]
         let store = TestStore(initialState: state) {
             AppFeature()
         }
 
-        await store.send(.captureEngine(.screenshotRecorded(record)))
+        // A delayed disk commit must not clear the live minimized state.
+        await store.send(.captureEngine(.recordingServiceEvent(.frameCommitted(handle, record))))
         await store.receive(
             .viewer(.captureScreenshotRecorded(record, bundleIdentifier: application.bundleIdentifier))
         ) {
@@ -161,12 +170,29 @@ final class AppFeatureCaptureEventsTests: XCTestCase {
     }
 
     @MainActor
+    func testRecoveredFrameUpdatesItsAppEvenAfterTheRecordingClosed() async {
+        let handle = RecordingSessionHandle(sessionID: UUID(), bundleIdentifier: "recovered", processIdentifier: 7, generation: 1)
+        let record = ScreenshotRecord(id: UUID(), windowID: UUID(), sessionID: handle.sessionID, capturedAt: .distantPast,
+                                      fileURL: URL(filePath: "/tmp/recovered.heic"), fileSizeBytes: 42)
+        var state = AppFeature.State()
+        state.viewer.apps = [.init(bundleIdentifier: handle.bundleIdentifier, displayName: "Recovered", sessionCount: 1,
+                                   screenshotCount: 2, lastCapturedAt: Date(timeIntervalSince1970: 100))]
+        let store = TestStore(initialState: state) { AppFeature() }
+        await store.send(.captureEngine(.recordingServiceEvent(.frameCommitted(handle, record))))
+        await store.receive(.viewer(.captureScreenshotRecorded(record, bundleIdentifier: handle.bundleIdentifier))) {
+            $0.viewer.apps[0].screenshotCount = 3
+            $0.viewer.apps[0].sizeBytes = 42
+        }
+    }
+
+    @MainActor
     func testCaptureSessionEventsRefreshViewerAndRunMaintenance() async {
         let maintenanceRuns = LockIsolated(0)
         let store = TestStore(initialState: AppFeature.State()) {
             AppFeature()
         } withDependencies: {
             $0.persistenceClient.apps = { [] }
+            $0.date = .constant(.distantPast)
             $0.maintenanceServiceClient.recover = { _ in }
             $0.maintenanceServiceClient.enforceRetention = { _, _, _ in
                 maintenanceRuns.withValue { $0 += 1 }
@@ -175,7 +201,8 @@ final class AppFeatureCaptureEventsTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.captureEngine(.sessionClosed("com.example.App")))
+        let handle = RecordingSessionHandle(sessionID: UUID(), bundleIdentifier: "com.example.App", processIdentifier: 1, generation: 1)
+        await store.send(.captureEngine(.recordingServiceEvent(.sessionClosed(handle, endedAt: .now)))).finish()
         await store.skipReceivedActions()
         XCTAssertEqual(maintenanceRuns.value, 1)
     }

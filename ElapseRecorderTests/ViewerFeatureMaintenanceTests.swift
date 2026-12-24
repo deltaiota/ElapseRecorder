@@ -29,18 +29,18 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.runIntegritySweepButtonTapped) {
-            $0.storageOperation = .integritySweep
+        await store.send(.storageRequested(.integritySweep)) {
+            $0.storage.operation = .integritySweep
         }
         await store.skipReceivedActions()
 
         XCTAssertEqual(deletedRecordIDs.value, [missingID])
         XCTAssertEqual(removedFileURLs.value, [orphanURL])
         XCTAssertEqual(
-            store.state.storageFeedback,
+            store.state.storage.feedback,
             .integrity(StorageIntegrityResult(removedRecordCount: 1, removedFileCount: 1, reclaimedBytes: 20))
         )
-        XCTAssertNil(store.state.storageOperation)
+        XCTAssertNil(store.state.storage.operation)
     }
 
     @MainActor
@@ -67,8 +67,8 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.bulkDeleteRequested(before: Date(timeIntervalSince1970: 500), bundleIdentifiers: scope)) {
-            $0.storageOperation = .bulkDelete
+        await store.send(.storageRequested(.bulkDelete(before: Date(timeIntervalSince1970: 500), bundleIdentifiers: scope))) {
+            $0.storage.operation = .bulkDelete
         }
         await store.skipReceivedActions()
 
@@ -77,8 +77,8 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
             removedFileURLs.value,
             [URL(filePath: "/captures/1.heic"), URL(filePath: "/captures/2.heic")]
         )
-        XCTAssertNil(store.state.storageOperation)
-        XCTAssertEqual(store.state.storageFeedback, .sessionsRemoved(1))
+        XCTAssertNil(store.state.storage.operation)
+        XCTAssertEqual(store.state.storage.feedback, .sessionsRemoved(1))
     }
 
     @MainActor
@@ -122,15 +122,15 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.enforceRetentionRequested) {
-            $0.storageOperation = .retention
+        await store.send(.storageRequested(.enforceRetention)) {
+            $0.storage.operation = .retention
         }
         await store.skipReceivedActions()
 
         // Deleting the two oldest leaves 5 <= 8.
         XCTAssertEqual(deleted.value, [sessions[0].id, sessions[1].id])
-        XCTAssertNil(store.state.storageOperation)
-        XCTAssertEqual(store.state.storageFeedback, .sessionsRemoved(2))
+        XCTAssertNil(store.state.storage.operation)
+        XCTAssertEqual(store.state.storage.feedback, .sessionsRemoved(2))
     }
 
     @MainActor
@@ -142,19 +142,19 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
         }
 
         // With no active limits the request is ignored: no state change, no effects.
-        await store.send(.enforceRetentionRequested)
+        await store.send(.storageRequested(.enforceRetention))
     }
 
     @MainActor
     func testEmptyScopeAndExportNeverStartDestructiveMaintenance() async {
         let store = TestStore(initialState: ViewerFeature.State()) { ViewerFeature() }
-        await store.send(.bulkDeleteRequested(before: .distantFuture, bundleIdentifiers: []))
+        await store.send(.storageRequested(.bulkDelete(before: .distantFuture, bundleIdentifiers: [])))
 
         var exporting = ViewerFeature.State()
-        exporting.exportPhase = .choosingDestination
+        exporting.export.phase = .choosingDestination
         let busy = TestStore(initialState: exporting) { ViewerFeature() }
-        await busy.send(.captureLocationRequested(nil, moveExisting: true))
-        await busy.send(.bulkDeleteRequested(before: .distantFuture, bundleIdentifiers: ["com.example.Draw"]))
+        await busy.send(.storageRequested(.changeLocation(nil, moveExisting: true)))
+        await busy.send(.storageRequested(.bulkDelete(before: .distantFuture, bundleIdentifiers: ["com.example.Draw"])))
     }
 
     @MainActor
@@ -171,23 +171,44 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
             }
             $0.persistenceClient.apps = { [] }
         }
-        await store.send(.captureLocationRequested(root, moveExisting: true)) {
+        await store.send(.storageRequested(.changeLocation(root, moveExisting: true))) {
             $0.quickLookURL = nil
-            $0.storageOperation = .movingCaptures(nil)
+            $0.storage.operation = .movingCaptures(nil)
         }
-        await store.receive(.captureMoveProgress(0.5)) { $0.storageOperation = .movingCaptures(0.5) }
-        await store.receive(.captureLocationChanged(remainingOriginals: 1)) {
-            $0.storageOperation = nil
-            $0.storageFeedback = .moved(remainingOriginals: 1)
+        await store.receive(.storage(.moveProgress(0.5))) { $0.storage.operation = .movingCaptures(0.5) }
+        await store.receive(.storage(.locationChanged(remainingOriginals: 1))) {
+            $0.storage.operation = nil
+            $0.storage.feedback = .moved(remainingOriginals: 1)
         }
-        await store.receive(.refresh)
+        await store.receive(.storage(.delegate(.capturesMoved)))
         await store.receive(.appsLoaded([]))
+    }
+
+    @MainActor
+    func testFailedMoveKeepsSourceSelectionAndShowsTheErrorOnlyInStorage() async {
+        let selected = UUID()
+        var initial = ViewerFeature.State()
+        initial.selectedScreenshotIDs = [selected]
+        let failure = CocoaError(.fileWriteOutOfSpace)
+        let store = TestStore(initialState: initial) { ViewerFeature() } withDependencies: {
+            $0.maintenanceServiceClient.changeCaptureLocation = { _, _, _, _ in throw failure }
+            $0.persistenceClient.apps = { XCTFail("The original location is still authoritative"); return [] }
+        }
+        await store.send(.storageRequested(.changeLocation(nil, moveExisting: true))) {
+            $0.storage.operation = .movingCaptures(nil)
+        }
+        await store.receive(.storage(.failed(failure.localizedDescription))) {
+            $0.storage.operation = nil
+            $0.storage.feedback = .failure(failure.localizedDescription)
+        }
+        XCTAssertEqual(store.state.selectedScreenshotIDs, [selected])
+        XCTAssertNil(store.state.errorMessage)
     }
 
     @MainActor
     func testRetentionRefreshDoesNotQueryAnAlreadyDeletedSession() async {
         var initial = ViewerFeature.State()
-        initial.storageOperation = .retention
+        initial.storage.operation = .retention
         initial.selectedBundleIdentifier = "editor"
         initial.selectedSessionID = UUID()
         initial.selectedWindowID = UUID()
@@ -197,11 +218,30 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
             $0.persistenceClient.windows = { _ in XCTFail("Deleted session"); return [] }
         }
         store.exhaustivity = .off
-        await store.send(.retentionEnforced(deletedSessionCount: 1)).finish()
+        await store.send(.storage(.sessionsRemoved(1))).finish()
         await store.skipReceivedActions()
         XCTAssertNil(store.state.selectedSessionID)
         XCTAssertNil(store.state.selectedWindowID)
         XCTAssertNil(store.state.errorMessage)
+    }
+
+    @MainActor
+    func testBackgroundRecoveryFailureCannotReleaseAPendingAppDeletion() async {
+        let handle = RecordingSessionHandle(sessionID: UUID(), bundleIdentifier: "editor", processIdentifier: 3, generation: 1)
+        var initial = ViewerFeature.State()
+        initial.storage.operation = .waitingForSessionEnd(handle)
+        let failure = CocoaError(.fileReadNoSuchFile)
+        let store = TestStore(initialState: initial) { ViewerFeature() } withDependencies: {
+            $0.date = .constant(.distantPast)
+            $0.maintenanceServiceClient.recover = { _ in throw failure }
+            $0.persistenceClient.apps = { XCTFail("Failed recovery must not refresh the library"); return [] }
+        }
+        await store.send(.storage(.maintenanceRequested))
+        await store.receive(.storage(.delegate(.maintenanceFailed(failure.localizedDescription)))) {
+            $0.errorMessage = failure.localizedDescription
+        }
+        XCTAssertEqual(store.state.storage.operation, .waitingForSessionEnd(handle))
+        XCTAssertNil(store.state.storage.feedback)
     }
 
     func testRetentionPolicySelectsByAgeAndSize() {

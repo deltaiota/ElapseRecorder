@@ -2,7 +2,11 @@ import ComposableArchitecture
 import Foundation
 
 extension ViewerFeature {
+    @ReducerBuilder<State, Action>
     var body: some Reducer<State, Action> {
+        Scope(\.export, action: \.export) { export }
+        Scope(\.storage, action: \.storage) { storage }
+
         Reduce { state, action in
             switch action {
             case .task:
@@ -36,14 +40,7 @@ extension ViewerFeature {
                 if let selectedSessionID = state.selectedSessionID,
                    !sessions.contains(where: { $0.id == selectedSessionID })
                 {
-                    state.selectedSessionID = nil
-                    state.selectedWindowID = nil
-                    state.selectedSegment = nil
-                    state.clearScreenshotSelection()
-                    state.windows = []
-                    state.sessionTimeline = nil
-                    state.windowTimelineEntries = []
-                    state.clearFramePage()
+                    state.clearSessionSelection()
                 }
                 state.isLoadingSessions = false
                 guard let refreshing, state.selectedSessionID == refreshing else { return .none }
@@ -101,11 +98,6 @@ extension ViewerFeature {
                     return selectWindow(id, state: &state)
                 }
 
-            case let .timelineEntriesLoaded(entries):
-                state.windowTimelineEntries = entries
-                state.isLoading = false
-                return .none
-
             case let .sessionListSelectionChanged(selection):
                 switch selection {
                 case .flat:
@@ -115,11 +107,6 @@ extension ViewerFeature {
                 case nil:
                     return selectSession(nil, state: &state)
                 }
-
-            case let .flatTimelineEntriesLoaded(entries):
-                state.flatTimelineEntries = entries
-                state.isLoading = false
-                return .none
 
             case let .framePageLoaded(query, page, position):
                 guard state.frameQuery == query,
@@ -226,7 +213,7 @@ extension ViewerFeature {
                 return .none
 
             case let .previewReady(frameID, image):
-                guard state.selectedScreenshotIDs == [frameID], state.storageOperation == nil else { return .none }
+                guard state.selectedScreenshotIDs == [frameID], state.storage.operation == nil else { return .none }
                 state.quickLookURL = image.url
                 state.extractedPreview = image
                 return .none
@@ -260,160 +247,61 @@ extension ViewerFeature {
                     await fileReveal.reveal(record.videoURL ?? record.fileURL)
                 }
 
-            case let .exportSelectionRequested(selection):
-                guard !state.isExporting, state.storageOperation == nil else { return .none }
-                state.exportPhase = .preparing
-                let loader = FramePageLoader(persistence: persistence)
-                return exportEffect(suggestedName: state.exportSuggestedFileName) {
-                    let snapshot = try await loader.snapshot(for: selection)
-                    return ExportFrameStream(selection: snapshot.selection, count: snapshot.count) {
-                        loader.exportFrames(for: snapshot.selection)
-                    }
-                }
+            // Reserve the operation in this reduction: a second intent must see it before either effect runs.
+            case .exportButtonTapped:
+                guard !state.isMediaBusy, let selection = state.exportSelection else { return .none }
+                return export.start(selection, suggestedName: state.exportSuggestedFileName, state: &state.export)
+                    .map { .export($0) }
 
-            case let .exportTimelapseRequested(frames):
-                guard !frames.isEmpty, !state.isExporting, state.storageOperation == nil else { return .none }
-                state.exportPhase = .preparing
-                let source = ExportFrameStream(selection: .ids([]), count: frames.count) {
-                    AsyncThrowingStream { continuation in
-                        for frame in frames {
-                            continuation.yield(frame)
-                        }
-                        continuation.finish()
-                    }
-                }
-                return exportEffect(suggestedName: state.exportSuggestedFileName) { source }
-
-            case .exportCancelButtonTapped:
-                guard state.isExporting else { return .none }
-                state.exportPhase = nil
-                return .cancel(id: CancelID.export)
-
-            case .exportPanelOpened:
-                state.exportPhase = .choosingDestination
-                return .none
-
-            case .exportPanelConfirmed:
-                state.exportPhase = .preparing
-                return .none
-
-            case let .exportStarted(options, totalFrames):
-                state.exportPhase = .encoding(TimelapseExportStatus(
-                    options: options, totalFrames: totalFrames, emittedFrames: 0, startedAt: date.now
-                ))
-                return .none
-
-            case let .exportProgressed(progress):
-                guard var status = state.exportStatus else { return .none }
-                status.emittedFrames = progress.emittedFrames
-                state.exportPhase = .encoding(status)
-                return .none
-
-            case .exportCompleted, .exportCancelled:
-                state.exportPhase = nil
-                return .none
-
-            case let .exportFailed(message):
-                state.exportPhase = nil
+            case let .export(.failed(message)):
                 state.errorMessage = message
                 return .none
 
-            case let .deleteSessionButtonTapped(session):
-                return deleteSession(session, state: &state)
-
-            case .deleteSelectedSessionButtonTapped:
-                guard let session = state.selectedSession else { return .none }
-                return deleteSession(session, state: &state)
-
-            case let .sessionDeleted(sessionID):
-                state.storageOperation = nil
-                if state.selectedSessionID == sessionID {
-                    state.selectedSessionID = nil
-                    state.selectedWindowID = nil
-                    state.selectedSegment = nil
-                    state.clearScreenshotSelection()
-                    state.windows = []
-                    state.sessionTimeline = nil
-                    state.windowTimelineEntries = []
-                    state.clearFramePage()
+            case let .storageRequested(request):
+                guard !state.isMediaBusy else { return .none }
+                if case let .deleteSession(session) = request {
+                    guard session.endedAt != nil else {
+                        state.errorMessage = String(localized: "Stop capture before deleting an active session.")
+                        return .none
+                    }
+                    state.isLoading = true
                 }
-                state.isLoading = false
-                return .send(.refresh)
+                if case .changeLocation(_, moveExisting: true) = request { state.quickLookURL = nil }
+                return storage.start(request, state: &state.storage).map { .storage($0) }
 
-            case .storageManagementPresented:
-                state.storageFeedback = nil
+            case .storage(.presented):
                 return loadApps()
 
-            case let .captureLocationRequested(directory, moveExisting):
-                guard state.storageOperation == nil, !state.isExporting else { return .none }
-                state.storageOperation = moveExisting ? .movingCaptures(nil) : .changeLocation
-                state.storageFeedback = nil
-                if moveExisting { state.quickLookURL = nil }
-                return changeCaptureLocation(directory, moveExisting: moveExisting)
+            case let .storage(.delegate(.sessionDeleted(id))):
+                if state.selectedSessionID == id { state.clearSessionSelection() }
+                state.isLoading = false
+                return refresh(state)
 
-            case let .captureMoveProgress(fraction):
-                state.storageOperation = .movingCaptures(fraction)
-                return .none
-
-            case let .captureLocationChanged(remaining):
-                defer { state.storageOperation = nil }
-                guard case .movingCaptures = state.storageOperation else { return .none }
-                state.storageFeedback = .moved(remainingOriginals: remaining)
-                // Reload the current scope: its frames still carry the previous absolute URLs.
+            case .storage(.delegate(.capturesMoved)):
+                // The old URLs are invalid even when the frame IDs are unchanged.
                 state.windowTimelineEntries = []
                 state.flatTimelineEntries = []
                 state.clearScreenshotSelection()
-                return .send(.refresh)
+                return refresh(state)
 
-            case .runIntegritySweepButtonTapped:
-                guard state.storageOperation == nil, !state.isExporting else { return .none }
-                state.storageOperation = .integritySweep
-                state.storageFeedback = nil
-                return runIntegritySweep()
+            case let .storage(.delegate(.deletionFailed(message))):
+                state.errorMessage = message
+                state.isLoading = false
+                return refresh(state)
 
-            case let .integritySweepFinished(result):
-                state.storageOperation = nil
-                state.storageFeedback = .integrity(result)
-                return .send(.refresh)
+            case .storage(.delegate(.refresh)):
+                return refresh(state)
 
-            case let .bulkDeleteRequested(cutoff, bundleIdentifiers):
-                guard state.storageOperation == nil, !state.isExporting, !bundleIdentifiers.isEmpty else { return .none }
-                state.storageOperation = .bulkDelete
-                state.storageFeedback = nil
-                return bulkDelete(before: cutoff, bundleIdentifiers: bundleIdentifiers)
+            case let .storage(.delegate(.maintenanceFailed(message))), let .loadingFailed(message):
+                state.errorMessage = message
+                state.isLoading = false
+                return .none
 
-            case .enforceRetentionRequested:
-                guard state.storageOperation == nil, !state.isExporting else { return .none }
-                let policy = preferences.retentionPolicy()
-                guard policy.hasAnyLimit else { return .none }
-                state.storageOperation = .retention
-                state.storageFeedback = nil
-                return enforceRetention(policy)
-
-            case let .bulkDeleteFinished(deletedCount), let .retentionEnforced(deletedCount):
-                let removingApp = state.storageOperation == .deletingApp
-                state.storageOperation = nil
-                state.storageFeedback = removingApp ? nil : .sessionsRemoved(deletedCount)
-                return removingApp || deletedCount > 0 ? .send(.refresh) : .none
-
-            case let .storageOperationFailed(message):
-                let outsideSheet = state.storageOperation == .deletingApp || state.storageOperation == .deletingSession
-                state.storageOperation = nil
-                if outsideSheet {
-                    state.errorMessage = message
-                    state.isLoading = false
-                    return .send(.refresh)
-                }
-                state.storageFeedback = .failure(message)
+            case .export, .storage:
                 return .none
 
             case .errorDismissed:
                 state.errorMessage = nil
-                return .none
-
-            case let .loadingFailed(message):
-                state.errorMessage = message
-                state.isLoading = false
                 return .none
             }
         }

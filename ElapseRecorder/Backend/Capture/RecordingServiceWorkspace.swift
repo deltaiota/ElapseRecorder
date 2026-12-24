@@ -65,15 +65,6 @@ extension RecordingService {
         }
     }
 
-    var sortedRunningApplications: [RunningApplication] {
-        runningApplications.values.sorted {
-            if $0.displayName == $1.displayName {
-                return $0.bundleIdentifier < $1.bundleIdentifier
-            }
-            return $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
-        }
-    }
-
     func receiveWorkspaceEvent(_ event: WorkspaceEvent) async {
         if isBootstrapping {
             pendingWorkspaceEvents.append(event)
@@ -99,7 +90,7 @@ extension RecordingService {
                     frontmostBundleIdentifier = nil
                     await synchronizeCompactionSuspension()
                 }
-                emit(.runningApplicationsChanged(sortedRunningApplications))
+                emit(.runningApplicationsChanged(runningApplications))
             }
             if let sessionID = currentSessionByBundleIdentifier[application.bundleIdentifier],
                runsBySessionID[sessionID]?.handle.processIdentifier == application.processIdentifier
@@ -123,11 +114,11 @@ extension RecordingService {
 
     func replaceRunningApplications(_ applications: [RunningApplication]) {
         let replacement = Dictionary(
-            applications.map { ($0.bundleIdentifier, $0) },
+            applications.lazy.map { ($0.bundleIdentifier, $0) },
             uniquingKeysWith: { _, latest in latest }
         )
         runningApplications = replacement
-        emit(.runningApplicationsChanged(sortedRunningApplications))
+        emit(.runningApplicationsChanged(replacement))
 
         for (bundleIdentifier, sessionID) in Array(currentSessionByBundleIdentifier) {
             guard let run = runsBySessionID[sessionID] else { continue }
@@ -144,8 +135,10 @@ extension RecordingService {
         {
             stopRun(sessionID: sessionID)
         }
-        runningApplications[application.bundleIdentifier] = application
-        emit(.runningApplicationsChanged(sortedRunningApplications))
+        if runningApplications[application.bundleIdentifier] != application {
+            runningApplications[application.bundleIdentifier] = application
+            emit(.runningApplicationsChanged(runningApplications))
+        }
         reconcileAutomaticSession(bundleIdentifier: application.bundleIdentifier)
         if pendingManualStarts.contains(application.bundleIdentifier) {
             attemptPendingManualStart(application.bundleIdentifier)

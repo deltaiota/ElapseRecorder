@@ -119,7 +119,7 @@ final class CaptureEngineFeatureLifecycleTests: CaptureEngineFeatureTestCase {
         try await eventually {
             collector.events.contains {
                 guard case let .runningApplicationsChanged(applications) = $0 else { return false }
-                return applications.contains(harness.application)
+                return applications[harness.application.id] == harness.application
             }
         }
         for _ in 0 ..< 50 {

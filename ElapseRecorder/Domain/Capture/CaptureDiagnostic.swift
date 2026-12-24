@@ -24,14 +24,4 @@ nonisolated enum CaptureDiagnostic: Equatable {
             nil
         }
     }
-
-    /// Plain-text form used by the reducer for de-duplication and permission-state clearing.
-    var message: String {
-        switch self {
-        case let .failure(message):
-            message
-        case .appNotRunning, .closedStaleSessions, .permissionRequired:
-            String(localized: resource ?? "")
-        }
-    }
 }

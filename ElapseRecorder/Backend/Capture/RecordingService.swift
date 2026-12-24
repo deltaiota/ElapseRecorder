@@ -1,4 +1,3 @@
-import Chronicle
 import Foundation
 
 nonisolated enum RecordingPauseReason: Equatable {
@@ -6,21 +5,21 @@ nonisolated enum RecordingPauseReason: Equatable {
     case storageUnavailable(StorageDegradation)
 }
 
+/// Keep the mutable window registry and its title histories on the recording actor, not in each UI update.
 nonisolated struct RecordingSessionSnapshot: Equatable {
-    var handle: RecordingSessionHandle
-    var application: RunningApplication
-    var config: WhitelistedAppConfig
-    var session: CaptureSession
-    var nextWindowNumber: Int
-    var windowsBySystemID: [Int: MonitoredWindow]
-    var isCaptureInFlight: Bool
-    var captureUnavailableReason: CaptureUnavailableReason?
-    var pauseReason: RecordingPauseReason?
+    let handle: RecordingSessionHandle
+    let application: RunningApplication
+    let config: WhitelistedAppConfig
+    let isCaptureInFlight: Bool
+    let captureUnavailableReason: CaptureUnavailableReason?
+    let pauseReason: RecordingPauseReason?
+
+    var isCapturing: Bool { pauseReason == nil }
 }
 
 nonisolated enum RecordingServiceEvent: Equatable {
     case permissionChanged(CapturePermissionStatus)
-    case runningApplicationsChanged([RunningApplication])
+    case runningApplicationsChanged([String: RunningApplication])
     case workspaceEvent(WorkspaceEvent)
     case sessionOpened(RecordingSessionSnapshot)
     case sessionUpdated(RecordingSessionSnapshot)
@@ -133,7 +132,6 @@ actor RecordingService {
         var handle: RecordingSessionHandle
         var application: RunningApplication
         var config: WhitelistedAppConfig
-        var session: CaptureSession
         var monotonicOrigin: Duration
         var phase: RunPhase = .opening
         var nextWindowNumber = 1
@@ -152,9 +150,6 @@ actor RecordingService {
                 handle: handle,
                 application: application,
                 config: config,
-                session: session,
-                nextWindowNumber: nextWindowNumber,
-                windowsBySystemID: windowsBySystemID,
                 isCaptureInFlight: !activeCycleSequences.isEmpty,
                 captureUnavailableReason: captureUnavailableReason,
                 pauseReason: pauseReason
@@ -215,7 +210,7 @@ actor RecordingService {
         continuations[subscriberID] = continuation
 
         continuation.yield(.permissionChanged(permissionStatus))
-        continuation.yield(.runningApplicationsChanged(sortedRunningApplications))
+        continuation.yield(.runningApplicationsChanged(runningApplications))
         for run in runsBySessionID.values where run.phase == .recording {
             continuation.yield(.sessionOpened(run.snapshot))
         }

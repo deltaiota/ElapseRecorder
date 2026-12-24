@@ -24,7 +24,6 @@ extension RecordingService {
             handle: handle,
             application: application,
             config: config,
-            session: session,
             monotonicOrigin: dependencies.clock.now()
         )
         run.pauseReason = activeStorageDegradation.map(RecordingPauseReason.storageUnavailable)

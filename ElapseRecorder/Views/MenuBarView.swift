@@ -2,7 +2,6 @@ import AppKit
 import Combine
 import ComposableArchitecture
 import Defaults
-import IssueReporting
 import LaunchAtLogin
 import SFSafeSymbols
 import Sparkle
@@ -160,7 +159,7 @@ struct MenuBarView: View {
     }
 
     private var captureCountTitle: String {
-        let count = store.captureEngine.activeSessions.values.count { $0.pauseReason == nil }
+        let count = store.captureEngine.activeSessions.values.count(where: \.isCapturing)
         return String(localized: "Capturing \(count) Apps")
     }
 
@@ -189,7 +188,7 @@ struct MenuBarView: View {
                     ? String(localized: "Capture paused for storage maintenance.")
                     : String(localized: "Capture paused because storage is unavailable.")
             }
-            if session.pauseReason == nil { return #tk("Capturing") }
+            if session.isCapturing { return #tk("Capturing") }
         }
 
         switch context.config?.captureMode {
@@ -226,16 +225,7 @@ struct MenuBarView: View {
 
     private func addToWhitelist(_ application: RunningApplication) {
         store.send(.captureEngine(.runningApplicationRegistered(application)))
-        store.send(
-            .addWhitelistConfigsButtonTapped([
-                WhitelistedAppConfig(
-                    bundleIdentifier: application.bundleIdentifier,
-                    displayName: application.displayName,
-                    captureInterval: store.draftIntervalSeconds,
-                    isEnabled: true
-                ),
-            ])
-        )
+        store.send(.addRunningApplicationButtonTapped(application.id))
     }
 
     private func removeFromWhitelist(_ application: RunningApplication) {
@@ -270,9 +260,9 @@ struct MenuBarView: View {
     private struct FrontmostAppContext {
         var application: RunningApplication
         var config: WhitelistedAppConfig?
-        var session: CaptureEngineFeature.State.ActiveSession?
+        var session: RecordingSessionSnapshot?
         var hasSession: Bool { session != nil }
-        var isCapturing: Bool { hasSession && session?.pauseReason == nil }
+        var isCapturing: Bool { session?.isCapturing == true }
     }
 
     private static let defaultScreenshotQualityPreset = ScreenshotQualityPreset(

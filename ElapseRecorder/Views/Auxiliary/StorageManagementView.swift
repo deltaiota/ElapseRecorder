@@ -44,7 +44,7 @@ struct StorageManagementView: View {
                     integritySweep
                     bulkDeletion
                 }
-                .disabled(store.storageOperation != nil)
+                .disabled(store.storage.operation != nil)
             } header: {
                 summary
             }
@@ -60,7 +60,7 @@ struct StorageManagementView: View {
                 .buttonStyle(.luminare(tinted: true))
                 .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
                 .keyboardShortcut(.defaultAction)
-                .disabled(store.storageOperation != nil)
+                .disabled(store.storage.operation != nil)
             }
             .luminareCornerRadius(8)
             .padding(16)
@@ -68,7 +68,7 @@ struct StorageManagementView: View {
         .frame(width: 560, height: 610)
         .disabled(isSelectingApps)
         .onExitCommand {
-            if store.storageOperation == nil, !isSelectingApps { isPresented = false }
+            if store.storage.operation == nil, !isSelectingApps { isPresented = false }
         }
         .onChange(of: store.apps.map(\.id)) { _, ids in selectedIDs.formIntersection(ids) }
         .luminareModal(isPresented: $isSelectingApps) {
@@ -103,7 +103,7 @@ struct StorageManagementView: View {
             LuminareButton("Choose…", label: {
                 FolderPathControl(url: location) { folder in
                     if !NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path) {
-                        store.send(.storageOperationFailed(String(localized: "Could not open \(folder.path) in Finder.")))
+                        store.send(.storage(.failed(String(localized: "Could not open \(folder.path) in Finder."))))
                     }
                 }
                 .accessibilityLabel("Capture Location")
@@ -123,13 +123,13 @@ struct StorageManagementView: View {
                 .fileImporter(isPresented: $isChoosingFolder, allowedContentTypes: [.folder]) { result in
                     switch result {
                     case let .success(url): proposeLocation(url)
-                    case let .failure(error): store.send(.storageOperationFailed(error.localizedDescription))
+                    case let .failure(error): store.send(.storage(.failed(error.localizedDescription)))
                     }
                 }
                 .fileDialogDefaultDirectory(location)
                 .confirmationDialog("Move existing captures?", isPresented: $isConfirmingLocation, titleVisibility: .visible) {
-                    Button("Move Existing Captures") { store.send(.captureLocationRequested(proposedFolder, moveExisting: true)) }
-                    Button("New Captures Only") { store.send(.captureLocationRequested(proposedFolder, moveExisting: false)) }
+                    Button("Move Existing Captures") { store.send(.storageRequested(.changeLocation(proposedFolder, moveExisting: true))) }
+                    Button("New Captures Only") { store.send(.storageRequested(.changeLocation(proposedFolder, moveExisting: false))) }
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     let destination = proposedFolder?.path(percentEncoded: false) ?? String(localized: "Default (Application Support)")
@@ -140,7 +140,7 @@ struct StorageManagementView: View {
 
     private func proposeLocation(_ url: URL?) {
         if store.apps.isEmpty, !store.isLoading {
-            store.send(.captureLocationRequested(url, moveExisting: false))
+            store.send(.storageRequested(.changeLocation(url, moveExisting: false)))
         } else {
             proposedFolder = url
             isConfirmingLocation = true
@@ -154,7 +154,7 @@ struct StorageManagementView: View {
             }, action: { isConfirmingRetention = true })
                 .disabled(!retentionAgeEnabled && !retentionSizeEnabled && !retentionCountEnabled)
                 .confirmationDialog("Apply retention limits now?", isPresented: $isConfirmingRetention, titleVisibility: .visible) {
-                    Button("Apply Now", role: .destructive) { store.send(.enforceRetentionRequested) }
+                    Button("Apply Now", role: .destructive) { store.send(.storageRequested(.enforceRetention)) }
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text("Completed sessions that exceed these limits will be permanently deleted.")
@@ -205,7 +205,7 @@ struct StorageManagementView: View {
                 description("Remove missing captures from the library and delete unused capture files.")
             }, action: { isConfirmingSweep = true })
                 .confirmationDialog("Run integrity sweep?", isPresented: $isConfirmingSweep, titleVisibility: .visible) {
-                    Button("Run", role: .destructive) { store.send(.runIntegritySweepButtonTapped) }
+                    Button("Run", role: .destructive) { store.send(.storageRequested(.integritySweep)) }
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text("Connect your capture drives first. Removed files and library records can’t be restored.")
@@ -244,7 +244,7 @@ struct StorageManagementView: View {
                 isPresented: $isConfirmingDeletion, titleVisibility: .visible
             ) {
                 Button("Delete", role: .destructive) {
-                    store.send(.bulkDeleteRequested(before: Calendar.current.startOfDay(for: cutoff), bundleIdentifiers: selectedIDs))
+                    store.send(.storageRequested(.bulkDelete(before: Calendar.current.startOfDay(for: cutoff), bundleIdentifiers: selectedIDs)))
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
@@ -283,13 +283,13 @@ struct StorageManagementView: View {
 
     @ViewBuilder
     private var feedback: some View {
-        if case let .movingCaptures(progress) = store.storageOperation {
+        if case let .movingCaptures(progress) = store.storage.operation {
             ProgressView(value: progress) { Text("Moving Captures…") }
                 .progressViewStyle(.linear)
                 .controlSize(.small)
-        } else if store.storageOperation != nil {
+        } else if store.storage.operation != nil {
             ProgressView().controlSize(.small)
-        } else if let result = store.storageFeedback {
+        } else if let result = store.storage.feedback {
             Group {
                 switch result {
                 case let .integrity(check):

@@ -63,7 +63,7 @@ struct ViewerView: View {
         .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
         .accessibilityLabel(title)
         .help(title)
-        .disabled(store.isExporting)
+        .disabled(store.export.phase != nil)
     }
 
     /// The selected app, resolved from captured apps or synthesized from a whitelist entry
@@ -101,8 +101,8 @@ struct ViewerView: View {
             app: selectedApp,
             whitelistConfig: captureConfiguration.whitelistConfigs
                 .first { $0.bundleIdentifier == selectedApp.bundleIdentifier },
-            isRunning: captureConfiguration.runningApplicationBundleIdentifiers.contains(selectedApp.bundleIdentifier),
-            isCapturing: captureConfiguration.hasSession(for: selectedApp.bundleIdentifier)
+            isRunning: captureConfiguration.runningApplications[selectedApp.id] != nil,
+            isCapturing: captureConfiguration.activeSessions[selectedApp.id] != nil
         )
     }
 }
@@ -110,14 +110,8 @@ struct ViewerView: View {
 extension ViewerView {
     struct CaptureConfiguration {
         var whitelistConfigs: [WhitelistedAppConfig] = []
-        var activeCaptureBundleIdentifiers: Set<String> = []
-        var runningApplicationBundleIdentifiers: Set<String> = []
-        var unavailableReasonsByBundleIdentifier: [String: CaptureUnavailableReason] = [:]
-        var pausedBundleIdentifiers: Set<String> = []
-
-        func hasSession(for bundleIdentifier: String) -> Bool {
-            activeCaptureBundleIdentifiers.contains(bundleIdentifier) || pausedBundleIdentifiers.contains(bundleIdentifier)
-        }
+        var runningApplications: [String: RunningApplication] = [:]
+        var activeSessions: [String: RecordingSessionSnapshot] = [:]
     }
 
     enum CaptureCommand: Equatable {
@@ -174,7 +168,6 @@ extension ViewerView {
         var stopCapture: (AppCaptureSummary) -> Void = { _ in }
         var removeFromWhitelist: (AppCaptureSummary) -> Void = { _ in }
         var addToWhitelist: (AppCaptureSummary) -> Void = { _ in }
-        var deleteAllCaptures: (AppCaptureSummary) -> Void = { _ in }
 
         func perform(_ command: CaptureCommand, for app: AppCaptureSummary) {
             switch command {

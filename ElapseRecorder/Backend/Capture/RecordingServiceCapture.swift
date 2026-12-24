@@ -99,9 +99,9 @@ extension RecordingService {
         guard var run = runForActiveCycle(token) else { return }
         let observedAt = dependencies.date.now()
         let capturableWindows = CapturableWindow.capturableWindows(from: windows)
+        let wasUnavailable = run.captureUnavailableReason != nil
         guard !capturableWindows.isEmpty else {
             guard !run.windowsBySystemID.isEmpty else {
-                runsBySessionID[token.handle.sessionID] = run
                 finishCycle(token)
                 return
             }
@@ -112,7 +112,7 @@ extension RecordingService {
             run.unavailableRecordID = recordID
             run.unavailableStartedAt = startedAt
             runsBySessionID[token.handle.sessionID] = run
-            emit(.sessionUpdated(run.snapshot))
+            if !wasUnavailable { emit(.sessionUpdated(run.snapshot)) }
 
             let record = CaptureUnavailableRecord(
                 id: recordID,
@@ -180,7 +180,7 @@ extension RecordingService {
         }
 
         runsBySessionID[token.handle.sessionID] = run
-        emit(.sessionUpdated(run.snapshot))
+        if wasUnavailable { emit(.sessionUpdated(run.snapshot)) }
         let minimumFrameInterval = max(1, run.config.captureInterval)
         Task(priority: .background) {
             await acquireFrames(jobs, token: token, minimumFrameInterval: minimumFrameInterval)

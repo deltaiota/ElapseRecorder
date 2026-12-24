@@ -17,9 +17,12 @@ final class CaptureEngineFeatureWindowsTests: CaptureEngineFeatureTestCase {
                 Self.window(id: 20, title: "Second"),
                 Self.window(id: 30, title: "Third"),
             ],
+            [Self.window(id: 40, title: "Fourth")],
         ])
+        let persisted = Locked<[Int: MonitoredWindow]>([:])
         let harness = makeHarness(
             clock: clock,
+            upsertWindow: { window in persisted.withValue { $0[window.systemWindowID] = window } },
             windows: { _ in cycles.withValue { $0.removeFirst() } }
         )
         let collector = EventCollector()
@@ -29,32 +32,17 @@ final class CaptureEngineFeatureWindowsTests: CaptureEngineFeatureTestCase {
         } }
         defer { task.cancel() }
         await harness.service.applyWhitelist([harness.config])
-        try await eventually {
-            collector.events.contains {
-                guard case let .sessionUpdated(snapshot) = $0 else { return false }
-                return snapshot.windowsBySystemID.count == 2 && !snapshot.isCaptureInFlight
-            }
-        }
-
+        try await eventually { collector.completedCycleCount == 1 }
+        let firstID = try XCTUnwrap(persisted.value[10]?.id)
         await clock.advance(by: .seconds(10))
-        try await eventually {
-            collector.events.contains {
-                guard case let .sessionUpdated(snapshot) = $0 else { return false }
-                return snapshot.windowsBySystemID.count == 3 && !snapshot.isCaptureInFlight
-            }
-        }
-        let snapshot = try XCTUnwrap(collector.events.compactMap { event -> RecordingSessionSnapshot? in
-            guard case let .sessionUpdated(snapshot) = event,
-                  snapshot.windowsBySystemID.count == 3,
-                  !snapshot.isCaptureInFlight
-            else { return nil }
-            return snapshot
-        }.last)
-        XCTAssertEqual(snapshot.windowsBySystemID[10]?.displayNumber, 1)
-        XCTAssertEqual(snapshot.windowsBySystemID[20]?.displayNumber, 2)
-        XCTAssertEqual(snapshot.windowsBySystemID[30]?.displayNumber, 3)
-        XCTAssertEqual(snapshot.nextWindowNumber, 4)
-        XCTAssertEqual(snapshot.windowsBySystemID[10]?.titleHistory.map(\.title), ["Untitled", "Notes.txt"] as [String?])
+        try await eventually { collector.completedCycleCount == 2 }
+        await clock.advance(by: .seconds(10))
+        try await eventually { collector.completedCycleCount == 3 }
+
+        let windows = persisted.value
+        XCTAssertEqual(windows[10]?.id, firstID)
+        XCTAssertEqual(windows.mapValues(\.displayNumber), [10: 1, 20: 2, 30: 3, 40: 4])
+        XCTAssertEqual(windows[10]?.titleHistory.map(\.title), ["Untitled", "Notes.txt"] as [String?])
     }
 
     func testWindowFilteringExcludesAttachedSheetsAndStageManagerWindows() async throws {
@@ -68,8 +56,10 @@ final class CaptureEngineFeatureWindowsTests: CaptureEngineFeatureTestCase {
         let stowedWindow = stowed
         let offscreenWindow = offscreen
         let other = Self.window(id: 5, title: "Other", frame: CGRect(x: 1100, y: 0, width: 500, height: 500))
+        let persisted = Locked<[Int: Int]>([:])
         let harness = makeHarness(
             clock: clock,
+            upsertWindow: { window in persisted.withValue { $0[window.systemWindowID] = window.displayNumber } },
             windows: { _ in [main, sheet, stowedWindow, offscreenWindow, other] }
         )
         let collector = EventCollector()
@@ -79,20 +69,8 @@ final class CaptureEngineFeatureWindowsTests: CaptureEngineFeatureTestCase {
         } }
         defer { task.cancel() }
         await harness.service.applyWhitelist([harness.config])
-        try await eventually {
-            collector.events.contains {
-                guard case let .sessionUpdated(snapshot) = $0 else { return false }
-                return Set(snapshot.windowsBySystemID.keys) == Set([1, 5]) && !snapshot.isCaptureInFlight
-            }
-        }
-        let snapshot = try XCTUnwrap(collector.events.compactMap { event -> RecordingSessionSnapshot? in
-            guard case let .sessionUpdated(snapshot) = event,
-                  Set(snapshot.windowsBySystemID.keys) == Set([1, 5])
-            else { return nil }
-            return snapshot
-        }.last)
-        XCTAssertEqual(snapshot.windowsBySystemID[1]?.displayNumber, 1)
-        XCTAssertEqual(snapshot.windowsBySystemID[5]?.displayNumber, 2)
+        try await eventually { collector.completedCycleCount == 1 }
+        XCTAssertEqual(persisted.value, [1: 1, 5: 2])
     }
 
     func testUnavailableSpanExtendsOneStableRecordAcrossCycles() async throws {
@@ -115,20 +93,16 @@ final class CaptureEngineFeatureWindowsTests: CaptureEngineFeatureTestCase {
         } }
         defer { task.cancel() }
         await harness.service.applyWhitelist([harness.config])
-        try await eventually {
-            collector.events.contains {
-                guard case let .sessionUpdated(snapshot) = $0 else { return false }
-                return snapshot.windowsBySystemID.count == 1 && !snapshot.isCaptureInFlight
-            }
-        }
+        try await eventually { collector.completedCycleCount == 1 }
 
         await clock.advance(by: .seconds(10))
-        try await eventually { records.value.count == 1 }
+        try await eventually { collector.completedCycleCount == 2 }
         await clock.advance(by: .seconds(10))
-        try await eventually { records.value.count == 2 }
-
-        let first = records.value[0]
-        let second = records.value[1]
+        try await eventually { collector.completedCycleCount == 3 }
+        let spans = records.value
+        guard spans.count == 2 else { return XCTFail("Expected updates for two unavailable cycles, got \(spans.count)") }
+        let first = spans[0]
+        let second = spans[1]
         XCTAssertEqual(first.id, second.id)
         XCTAssertEqual(first.startedAt, second.startedAt)
         XCTAssertEqual(first.startedAt, Date(timeIntervalSince1970: 10))
@@ -139,60 +113,35 @@ final class CaptureEngineFeatureWindowsTests: CaptureEngineFeatureTestCase {
     }
 
     @MainActor
-    func testReducerIgnoresStaleGenerationSnapshotForReplacementSession() async throws {
-        let app = RunningApplication(bundleIdentifier: "com.example.Editor", displayName: "Editor", processIdentifier: 2)
-        let config = WhitelistedAppConfig(
-            bundleIdentifier: app.bundleIdentifier,
-            displayName: app.displayName,
-            captureInterval: 10,
-            isEnabled: true
-        )
-        let replacementSession = try CaptureSession(
-            id: XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000002")),
-            bundleIdentifier: app.bundleIdentifier,
-            displayName: app.displayName,
-            processIdentifier: 2,
-            startedAt: .init(timeIntervalSince1970: 2)
-        )
-        var state = CaptureEngineFeature.State()
-        state.activeSessions[app.bundleIdentifier] = .init(
-            application: app,
-            config: config,
-            session: replacementSession,
-            generation: 2
-        )
-        let staleSession = try CaptureSession(
-            id: XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000001")),
-            bundleIdentifier: app.bundleIdentifier,
-            displayName: app.displayName,
-            processIdentifier: 1,
-            startedAt: .init(timeIntervalSince1970: 1)
-        )
-        let staleSnapshot = RecordingSessionSnapshot(
-            handle: RecordingSessionHandle(
-                sessionID: staleSession.id,
-                bundleIdentifier: app.bundleIdentifier,
-                processIdentifier: 1,
-                generation: 1
-            ),
-            application: RunningApplication(
-                bundleIdentifier: app.bundleIdentifier,
-                displayName: app.displayName,
-                processIdentifier: 1
-            ),
-            config: config,
-            session: staleSession,
-            nextWindowNumber: 99,
-            windowsBySystemID: [:],
-            isCaptureInFlight: true,
-            captureUnavailableReason: .windowMinimized,
-            pauseReason: nil
-        )
-        let store = TestStore(initialState: state) { CaptureEngineFeature() }
+    func testReducerIgnoresStaleGenerationSnapshotForReplacementSession() async {
+        let config = WhitelistedAppConfig(bundleIdentifier: "editor", displayName: "Editor", captureInterval: 10, isEnabled: true)
+        func snapshot(pid: pid_t, generation: UInt64) -> RecordingSessionSnapshot {
+            RecordingSessionSnapshot(
+                handle: .init(sessionID: UUID(), bundleIdentifier: config.id, processIdentifier: pid, generation: generation),
+                application: .init(bundleIdentifier: config.id, displayName: config.displayName, processIdentifier: pid),
+                config: config,
+                isCaptureInFlight: false,
+                captureUnavailableReason: nil,
+                pauseReason: nil
+            )
+        }
+        let previous = snapshot(pid: 1, generation: 1)
+        let replacement = snapshot(pid: 2, generation: 2)
+        let store = TestStore(initialState: CaptureEngineFeature.State()) { CaptureEngineFeature() }
+        await store.send(.recordingServiceEvent(.sessionOpened(replacement))) {
+            $0.activeSessions[config.id] = replacement
+        }
+        await store.send(.recordingServiceEvent(.sessionUpdated(previous)))
+        await store.send(.recordingServiceEvent(.sessionClosed(previous.handle, endedAt: .distantPast)))
+        XCTAssertEqual(store.state.activeSessions[config.id], replacement)
+    }
+}
 
-        await store.send(.recordingServiceEvent(.sessionUpdated(staleSnapshot)))
-        XCTAssertEqual(store.state.activeSessions[app.bundleIdentifier]?.session.id, replacementSession.id)
-        XCTAssertEqual(store.state.activeSessions[app.bundleIdentifier]?.generation, 2)
-        XCTAssertEqual(store.state.activeSessions[app.bundleIdentifier]?.nextWindowNumber, 1)
+private extension EventCollector {
+    var completedCycleCount: Int {
+        events.count { event in
+            guard case let .sessionUpdated(snapshot) = event else { return false }
+            return !snapshot.isCaptureInFlight
+        }
     }
 }

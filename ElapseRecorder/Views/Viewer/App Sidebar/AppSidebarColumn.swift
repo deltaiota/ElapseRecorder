@@ -32,7 +32,7 @@ struct AppSidebarColumn: View {
             presenting: appPendingDeletion
         ) { app in
             Button("Delete", role: .destructive) {
-                actions.deleteAllCaptures(app)
+                store.send(.storageRequested(.deleteApp(app.id)))
                 appPendingDeletion = nil
             }
             Button("Cancel", role: .cancel) { appPendingDeletion = nil }
@@ -65,7 +65,7 @@ struct AppSidebarColumn: View {
                 swipeButton(Text("Delete All Captures"), symbol: .trash, role: .destructive) {
                     appPendingDeletion = context.app
                 }
-                .disabled(store.isExporting || store.storageOperation != nil)
+                .disabled(store.isMediaBusy)
 
                 if let action = context.command {
                     swipeButton(Text(action.title), symbol: action.systemSymbol) {
@@ -108,7 +108,7 @@ struct AppSidebarColumn: View {
                 } label: {
                     Label("Delete All Captures", systemSymbol: .trash)
                 }
-                .disabled(store.isExporting || store.storageOperation != nil)
+                .disabled(store.isMediaBusy)
             }
     }
 
@@ -142,13 +142,14 @@ struct AppSidebarColumn: View {
     }
 
     private func rowModel(_ app: AppCaptureSummary, config: WhitelistedAppConfig?) -> AppSidebarRow.Model {
-        AppSidebarRow.Model(
+        let session = captureConfiguration.activeSessions[app.id]
+        return AppSidebarRow.Model(
             app: app,
             identity: InstalledAppIdentity(app: app),
-            command: config.map { ViewerView.CaptureCommand(config: $0, isCapturing: captureConfiguration.hasSession(for: app.id)) },
-            isRunning: captureConfiguration.runningApplicationBundleIdentifiers.contains(app.id),
-            isCapturing: captureConfiguration.activeCaptureBundleIdentifiers.contains(app.id),
-            unavailableReason: captureConfiguration.unavailableReasonsByBundleIdentifier[app.id]
+            command: config.map { ViewerView.CaptureCommand(config: $0, isCapturing: session != nil) },
+            isRunning: captureConfiguration.runningApplications[app.id] != nil,
+            isCapturing: session?.isCapturing == true,
+            unavailableReason: session?.captureUnavailableReason
         )
     }
 
@@ -159,6 +160,12 @@ struct AppSidebarColumn: View {
 }
 
 #Preview {
+    let app = RunningApplication(bundleIdentifier: "com.apple.TextEdit", displayName: "TextEdit", processIdentifier: 1)
+    let config = WhitelistedAppConfig(bundleIdentifier: app.id, displayName: app.displayName, captureInterval: 5, isEnabled: true)
+    let session = RecordingSessionSnapshot(
+        handle: .init(sessionID: UUID(), bundleIdentifier: app.id, processIdentifier: app.processIdentifier, generation: 1),
+        application: app, config: config, isCaptureInFlight: false, captureUnavailableReason: nil, pauseReason: nil
+    )
     AppSidebarColumn(
         store: Store(
             initialState: {
@@ -173,12 +180,9 @@ struct AppSidebarColumn: View {
             ViewerFeature()
         },
         captureConfiguration: ViewerView.CaptureConfiguration(
-            whitelistConfigs: [
-                WhitelistedAppConfig(bundleIdentifier: "com.apple.TextEdit", displayName: "TextEdit", captureInterval: 5, isEnabled: true),
-            ],
-            activeCaptureBundleIdentifiers: ["com.apple.TextEdit"],
-            runningApplicationBundleIdentifiers: ["com.apple.TextEdit"],
-            unavailableReasonsByBundleIdentifier: [:]
+            whitelistConfigs: [config],
+            runningApplications: [app.id: app],
+            activeSessions: [app.id: session]
         ),
         actions: ViewerView.Actions()
     )

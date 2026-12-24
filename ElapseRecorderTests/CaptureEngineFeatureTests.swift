@@ -20,6 +20,7 @@ class CaptureEngineFeatureTestCase: XCTestCase {
         frontmostApplication: @escaping @Sendable () async -> RunningApplication? = { nil },
         encodingOptions: @escaping @Sendable () -> CaptureEncodingOptions = { .defaultValue },
         open: @escaping @Sendable (CaptureSession) async throws -> Void = { _ in },
+        upsertWindow: @escaping @Sendable (MonitoredWindow) async throws -> Void = { _ in },
         recordUnavailable: @escaping @Sendable (CaptureUnavailableRecord) async throws -> Void = { _ in },
         windows: @escaping @Sendable (RunningApplication) async throws -> [CapturableWindow],
         capture: @escaping @Sendable (Int) async throws -> CapturedImage = { _ in CaptureEngineFeatureTestCase.makeImage() },
@@ -43,7 +44,7 @@ class CaptureEngineFeatureTestCase: XCTestCase {
         persistence.openSession = open
         persistence.closeSession = close
         persistence.closeOpenSessions = { _ in 0 }
-        persistence.upsertWindow = { _ in }
+        persistence.upsertWindow = upsertWindow
         persistence.recordCaptureUnavailable = recordUnavailable
 
         var storage = StorageCoordinatorClient.testValue

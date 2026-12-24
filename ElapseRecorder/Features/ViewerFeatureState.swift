@@ -39,14 +39,18 @@ extension ViewerFeature.State {
 
     mutating func clearSelection() {
         selectedBundleIdentifier = nil
+        sessions = []
+        isLoading = false
+        isLoadingSessions = false
+        clearSessionSelection()
+    }
+
+    mutating func clearSessionSelection() {
         selectedSessionID = nil
         selectedWindowID = nil
         selectedSegment = nil
         clearScreenshotSelection()
         isShowingFlatGallery = false
-        isLoading = false
-        isLoadingSessions = false
-        sessions = []
         windows = []
         sessionTimeline = nil
         windowTimelineEntries = []

@@ -48,12 +48,14 @@ final class ViewerFeatureDeletionTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.deleteSelectedSessionButtonTapped) {
-            $0.storageOperation = .deletingSession
+        await store.send(.storageRequested(.deleteSession(session))) {
+            $0.storage.operation = .deletingSession
             $0.isLoading = true
         }
-        await store.receive(.sessionDeleted(session.id)) {
-            $0.storageOperation = nil
+        await store.receive(.storage(.sessionDeleted(session.id))) {
+            $0.storage.operation = nil
+        }
+        await store.receive(.storage(.delegate(.sessionDeleted(session.id)))) {
             $0.selectedSessionID = nil
             $0.windows = []
             $0.windowTimelineEntries = []
@@ -109,14 +111,17 @@ final class ViewerFeatureDeletionTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.deleteSessionButtonTapped(deletedSession)) {
-            $0.storageOperation = .deletingSession
+        await store.send(.storageRequested(.deleteSession(deletedSession))) {
+            $0.storage.operation = .deletingSession
             $0.isLoading = true
         }
-        await store.receive(.sessionDeleted(deletedSession.id)) {
-            $0.storageOperation = nil
+        await store.receive(.storage(.sessionDeleted(deletedSession.id))) {
+            $0.storage.operation = nil
+        }
+        await store.receive(.storage(.delegate(.sessionDeleted(deletedSession.id)))) {
             $0.isLoading = false
         }
+        XCTAssertEqual(store.state.selectedSessionID, selectedSessionID)
 
         XCTAssertEqual(deletedFileSessions.value.map(\.0), [deletedSession.bundleIdentifier])
         XCTAssertEqual(deletedFileSessions.value.map(\.1), [deletedSession.id])
@@ -130,13 +135,13 @@ final class ViewerFeatureDeletionTests: XCTestCase {
         var state = ViewerFeature.State()
         state.sessions = [session]
         state.selectedSessionID = session.id
-        state.exportPhase = .preparing
+        state.export.phase = .preparing
         let exporting = TestStore(initialState: state) { ViewerFeature() }
-        await exporting.send(.deleteSelectedSessionButtonTapped)
-        state.exportPhase = nil
-        state.storageOperation = .movingCaptures(0.5)
+        await exporting.send(.storageRequested(.deleteSession(session)))
+        state.export.phase = nil
+        state.storage.operation = .movingCaptures(0.5)
         let moving = TestStore(initialState: state) { ViewerFeature() }
-        await moving.send(.deleteSessionButtonTapped(session))
+        await moving.send(.storageRequested(.deleteSession(session)))
     }
 
     @MainActor
@@ -160,7 +165,7 @@ final class ViewerFeatureDeletionTests: XCTestCase {
             ViewerFeature()
         }
 
-        await store.send(.deleteSelectedSessionButtonTapped) {
+        await store.send(.storageRequested(.deleteSession(session))) {
             $0.errorMessage = String(localized: "Stop capture before deleting an active session.")
         }
     }

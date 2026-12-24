@@ -201,7 +201,7 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_: Notification) {
         slideTimer?.invalidate()
-        if viewer.exportPhase == .preparing { viewer.send(.exportCancelButtonTapped) }
+        if viewer.export.phase == .preparing { viewer.send(.export(.cancelButtonTapped)) }
         viewer.send(.quickLookURLChanged(nil))
         Self.current = nil
     }

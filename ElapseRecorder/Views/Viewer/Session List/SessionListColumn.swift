@@ -57,7 +57,7 @@ struct SessionListColumn: View {
             presenting: sessionPendingDeletion
         ) { session in
             Button("Delete", role: .destructive) {
-                store.send(.deleteSessionButtonTapped(session))
+                store.send(.storageRequested(.deleteSession(session)))
                 sessionPendingDeletion = nil
             }
             Button("Cancel", role: .cancel) { sessionPendingDeletion = nil }
@@ -176,7 +176,7 @@ struct SessionListColumn: View {
                         Label(TK.Action.delete, systemSymbol: .trash)
                     }
                     .tint(.red)
-                    .disabled(store.isExporting || store.storageOperation != nil)
+                    .disabled(store.isMediaBusy)
                 }
                 .contextMenu {
                     Button(role: .destructive) {
@@ -184,7 +184,7 @@ struct SessionListColumn: View {
                     } label: {
                         Label("Delete Session", systemSymbol: .trash)
                     }
-                    .disabled(store.isExporting || store.storageOperation != nil)
+                    .disabled(store.isMediaBusy)
                 }
         }
     }

@@ -181,6 +181,25 @@ nonisolated extension GRDBPersistenceStore {
         try await database.pool.read { db in try Self.frameCount(query: query, db: db) }
     }
 
+    /// Select All needs the whole order, but not thumbnails, URLs or decoded records for unloaded pages.
+    func frameIDs(_ query: FrameQuery) async throws -> [UUID] {
+        try await database.pool.read { db in
+            let descriptor = Self.frameDescriptor(query)
+            let cursor = try String.fetchCursor(db, sql: """
+            SELECT f.id FROM frames f
+            JOIN sessions s ON s.id = f.session_id AND s.state <> 'tombstoned'
+            JOIN media_assets a ON a.id = f.asset_id AND a.state = 'ready'
+            WHERE \(descriptor.whereSQL) ORDER BY f.captured_at, f.id
+            """, arguments: descriptor.arguments)
+            var ids: [UUID] = []
+            while let raw = try cursor.next() {
+                try Task.checkCancellation()
+                if let id = UUID(uuidString: raw) { ids.append(id) }
+            }
+            return ids
+        }
+    }
+
     func framesByID(_ ids: [UUID]) async throws -> [ScreenshotRecord] {
         guard !ids.isEmpty else { return [] }
         return try await database.pool.read { db in

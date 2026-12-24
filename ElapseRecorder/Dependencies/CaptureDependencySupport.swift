@@ -173,7 +173,10 @@ nonisolated extension PersistenceClient {
             reportIssue("PersistenceClient.frameCount is unimplemented")
             return 0
         },
-
+        frameIDs: { _ in
+            reportIssue("PersistenceClient.frameIDs is unimplemented")
+            return []
+        },
         framesByID: { _ in
             reportIssue("PersistenceClient.framesByID is unimplemented")
             return []

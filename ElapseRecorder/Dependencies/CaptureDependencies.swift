@@ -128,6 +128,7 @@ nonisolated struct PersistenceClient {
     /// Freezes a query at its current inclusive terminal keyset coordinate in one read transaction.
     var frameQuerySnapshot: @Sendable (_ query: FrameQuery) async throws -> FrameQuerySnapshot
     var frameCount: @Sendable (_ query: FrameQuery) async throws -> Int
+    var frameIDs: @Sendable (_ query: FrameQuery) async throws -> [UUID]
     /// Resolves an explicit selection in the same order as `ids`; unknown ids are omitted.
     var framesByID: @Sendable (_ ids: [UUID]) async throws -> [ScreenshotRecord]
     var timelineForSession: @Sendable (_ sessionID: UUID) async throws -> [CaptureTimelineEntry]

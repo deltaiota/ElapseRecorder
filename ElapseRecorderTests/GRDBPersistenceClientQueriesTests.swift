@@ -22,6 +22,12 @@ final class GRDBPersistenceClientQueriesTests: GRDBPersistenceTestCase {
             frames.append(frame)
         }
         let query = FrameQuery(scope: .app(bundleIdentifier: session.bundleIdentifier))
+        let all = try await client.frameIDs(query)
+        XCTAssertEqual(all, frames.map(\.id))
+        let segment = FrameQuery(scope: .window(sessionID: session.id, windowID: windows[0]),
+                                 capturedAt: start ... start.addingTimeInterval(4), includesEnd: false)
+        let withinSegment = try await client.frameIDs(segment)
+        XCTAssertEqual(withinSegment, [frames[0].id])
         let latest = try await client.framePage(query, .latest, 3)
         XCTAssertEqual(latest.frames, Array(frames.suffix(3)))
         XCTAssertEqual(latest.totalCount, 5)

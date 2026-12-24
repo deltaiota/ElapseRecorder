@@ -128,15 +128,14 @@ struct AppView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack {
-                Button("Check Again") { store.send(.captureEngine(.requestPermissionButtonTapped)) }
-                Spacer()
-                Button("Open System Settings…") {
+            HStack(spacing: 0) {
+                DialogButton(title: "Check Again") { store.send(.captureEngine(.requestPermissionButtonTapped)) }
+                Spacer(minLength: 8)
+                DialogButton(title: "Open System Settings…", prominent: true) {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
                         NSWorkspace.shared.open(url)
                     }
                 }
-                .buttonStyle(.borderedProminent)
             }
         }
         .padding(12)

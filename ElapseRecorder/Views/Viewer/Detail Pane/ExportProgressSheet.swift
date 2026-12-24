@@ -1,4 +1,3 @@
-import Luminare
 import SwiftUI
 
 /// Preparation can run on either side of NSSavePanel. Keep it inline so it never
@@ -13,8 +12,7 @@ struct ExportPreparationView: View {
                 HStack(spacing: 12) {
                     ProgressView().controlSize(.small)
                     Text("Preparing export…")
-                    Button(action: onCancel) { Text("Cancel").padding(.horizontal, 8) }
-                        .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
+                    DialogButton(title: "Cancel", action: onCancel)
                         .keyboardShortcut(.cancelAction)
                 }
                 .padding(14)
@@ -60,11 +58,8 @@ struct ExportProgressSheet: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button(action: onCancel) {
-                    Text("Cancel").padding(.horizontal, 12)
-                }
-                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
-                .keyboardShortcut(.cancelAction)
+                DialogButton(title: "Cancel", action: onCancel)
+                    .keyboardShortcut(.cancelAction)
             }
         }
         .padding(20)

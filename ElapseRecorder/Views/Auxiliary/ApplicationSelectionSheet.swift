@@ -18,6 +18,8 @@ struct ApplicationSelectionSheet: View {
     @State private var importError: String?
     @FocusState private var searchFocused: Bool
 
+    private static let controlColumnWidth: CGFloat = 265
+
     init(source: Source, isPresented: Binding<Bool>) {
         self.source = source
         _isPresented = isPresented
@@ -72,22 +74,15 @@ struct ApplicationSelectionSheet: View {
             HStack(spacing: 8) {
                 LuminareSearchField("Search Applications", text: $model.searchText)
                     .focused($searchFocused)
-                    .frame(maxWidth: 265)
+                    .luminareCornerRadius(8)
+                    .frame(maxWidth: Self.controlColumnWidth)
                 Spacer(minLength: 0)
-                Button { isPresented = false } label: {
-                    Text("Cancel").padding(.horizontal, 12)
-                }
-                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
-                .keyboardShortcut(searchFocused ? nil : .cancelAction)
-                Button(action: confirm) {
-                    (isAdding ? Text("Add to Whitelist") : Text("Done")).padding(.horizontal, 12)
-                }
-                .buttonStyle(.luminare(tinted: true))
-                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
-                .keyboardShortcut(.defaultAction)
-                .disabled(isAdding && model.selection.isEmpty)
+                DialogButton(title: "Cancel") { isPresented = false }
+                    .keyboardShortcut(searchFocused ? nil : .cancelAction)
+                DialogButton(title: isAdding ? "Add to Whitelist" : "Done", prominent: isAdding, action: confirm)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(isAdding && model.selection.isEmpty)
             }
-            .luminareCornerRadius(8)
             .padding(16)
         }
         .frame(width: 560, height: isAdding ? 500 : 430)

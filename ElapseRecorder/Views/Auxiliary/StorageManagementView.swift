@@ -51,18 +51,13 @@ struct StorageManagementView: View {
 
             Divider()
 
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 feedback
                 Spacer(minLength: 0)
-                Button { isPresented = false } label: {
-                    Text("Done").padding(.horizontal, 18)
-                }
-                .buttonStyle(.luminare(tinted: true))
-                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
-                .keyboardShortcut(.defaultAction)
-                .disabled(store.storage.operation != nil)
+                DialogButton(title: "Done") { isPresented = false }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(store.storage.operation != nil)
             }
-            .luminareCornerRadius(8)
             .padding(16)
         }
         .frame(width: 560, height: 610)

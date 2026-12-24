@@ -1,7 +1,6 @@
 import Luminare
 import SFSafeSymbols
 import SwiftUI
-import TranslateKit
 
 struct AppSidebarRow: View {
     let model: Model

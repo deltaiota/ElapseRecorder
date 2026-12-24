@@ -1,7 +1,4 @@
 @preconcurrency import AppKit
-import ApplicationServices
-import AVFoundation
-import Chronicle
 import ComposableArchitecture
 import CoreGraphics
 import Defaults
@@ -10,7 +7,7 @@ import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-extension WorkspaceClient: DependencyKey {
+extension WorkspaceClient {
     static let liveValue = Self(
         runningApplications: {
             NSWorkspace.shared.runningApplications.compactMap(RunningApplication.init(application:))
@@ -55,13 +52,11 @@ extension WorkspaceClient: DependencyKey {
     )
 }
 
-extension DateClient: DependencyKey {
+extension DateClient {
     static let liveValue = Self(now: Date.init)
-
-    static let testValue = Self(now: { Date(timeIntervalSince1970: 0) })
 }
 
-extension IDGeneratorClient: DependencyKey {
+extension IDGeneratorClient {
     static let liveValue = Self(uuid: UUID.init)
 }
 
@@ -162,7 +157,7 @@ extension WhitelistConfigurationClient: DependencyKey {
     )
 }
 
-extension CapturePermissionClient: DependencyKey {
+extension CapturePermissionClient {
     static let liveValue = Self(
         status: {
             CGPreflightScreenCaptureAccess() ? .authorized : .notDetermined
@@ -241,7 +236,7 @@ private final nonisolated class ScreenCaptureWindowCache: @unchecked Sendable {
     }
 }
 
-extension ScreenCaptureClient: DependencyKey {
+extension ScreenCaptureClient {
     static let liveValue: Self = {
         let windowCache = ScreenCaptureWindowCache()
         let accessibilityGeometryCache = AccessibilityWindowGeometryCache()
@@ -344,7 +339,7 @@ extension ScreenCaptureClient: DependencyKey {
     }()
 }
 
-extension ImageEncodingClient: DependencyKey {
+extension ImageEncodingClient {
     static let liveValue = Self { image, options in
         let data = NSMutableData()
         let type: UTType = options.format == .heic ? .heic : .png

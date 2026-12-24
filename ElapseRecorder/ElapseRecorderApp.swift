@@ -6,6 +6,7 @@
 //
 
 import ComposableArchitecture
+import SFSafeSymbols
 import Sparkle
 import SwiftUI
 
@@ -56,7 +57,7 @@ struct ElapseRecorderApp: App {
             }
         }
 
-        MenuBarExtra("Elapse Recorder", systemImage: "record.circle") {
+        MenuBarExtra("Elapse Recorder", systemSymbol: .recordCircle) {
             MenuBarView(store: store, updater: updaterController.updater)
         }
         .menuBarExtraStyle(.menu)

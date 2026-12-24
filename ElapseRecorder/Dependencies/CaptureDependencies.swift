@@ -1,35 +1,6 @@
-@preconcurrency import AppKit
-import ApplicationServices
-import AVFoundation
 import Chronicle
-import ComposableArchitecture
 import CoreGraphics
-import Defaults
 import Foundation
-import ImageIO
-import ScreenCaptureKit
-import UniformTypeIdentifiers
-
-nonisolated extension CaptureImageFormat: Defaults.Serializable {}
-
-nonisolated extension Defaults.Keys {
-    static let captureImageFormat = Key<CaptureImageFormat>("captureImageFormat", default: .heic)
-    static let captureHEICQuality = Key<Double>("captureHEICQuality", default: 0.82)
-    static let segmentHEVCQuality = Key<Double>("segmentHEVCQuality", default: 0.65)
-    /// Longest-edge pixel cap applied to captured frames (0 = native resolution). Retina windows
-    /// are captured at physical resolution, so capping keeps frames review-crisp while cutting
-    /// storage roughly by the square of the scale factor.
-    static let captureMaxDimension = Key<Int>("captureMaxDimension", default: 2560)
-    static let thumbnailMaximumPixelSize = Key<Int>("thumbnailMaximumPixelSize", default: 1024)
-    static let whitelistedAppConfigsData = Key<Data>("whitelistedAppConfigsData", default: Data())
-    static let customCaptureRootPath = Key<String>("customCaptureRootPath", default: "")
-    static let retentionMaxAgeEnabled = Key<Bool>("retentionMaxAgeEnabled", default: false)
-    static let retentionMaxAgeDays = Key<Int>("retentionMaxAgeDays", default: 30)
-    static let retentionMaxSizeEnabled = Key<Bool>("retentionMaxSizeEnabled", default: false)
-    static let retentionMaxSizeMegabytes = Key<Int>("retentionMaxSizeMegabytes", default: 2048)
-    static let retentionMaxCountEnabled = Key<Bool>("retentionMaxCountEnabled", default: false)
-    static let retentionMaxScreenshotCount = Key<Int>("retentionMaxScreenshotCount", default: 10000)
-}
 
 nonisolated struct DateClient {
     var now: @Sendable () -> Date
@@ -167,10 +138,6 @@ nonisolated struct PersistenceClient {
 
 nonisolated struct ThumbnailClient {
     var thumbnail: @Sendable (_ source: FrameSource, _ maximumPixelSize: Int) async throws -> CGImage
-}
-
-nonisolated struct ImageLoadingClient {
-    var fullSizeImage: @Sendable (_ url: URL) async throws -> CGImage
 }
 
 nonisolated struct FileRevealClient {

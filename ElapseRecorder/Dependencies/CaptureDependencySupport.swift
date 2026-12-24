@@ -1,14 +1,8 @@
 @preconcurrency import AppKit
-import ApplicationServices
-import AVFoundation
 import Chronicle
 import ComposableArchitecture
-import CoreGraphics
-import Defaults
 import Foundation
-import ImageIO
 import ScreenCaptureKit
-import UniformTypeIdentifiers
 
 nonisolated extension Notification {
     var runningApplication: RunningApplication? {
@@ -203,7 +197,13 @@ nonisolated extension PersistenceClient {
     )
 }
 
-nonisolated extension Tag {
+extension LoggingClient {
+    static let liveValue = Self { level, message, metadata in
+        Logger.shared.log(message, level: level, tags: [.capture], metadata: metadata)
+    }
+}
+
+private nonisolated extension Tag {
     static let capture = Tag("Capture")
 }
 

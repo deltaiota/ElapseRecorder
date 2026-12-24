@@ -1,10 +1,8 @@
 import AppKit
 @preconcurrency import AVFoundation
 import ComposableArchitecture
-import CoreVideo
 import Defaults
 import Foundation
-import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 

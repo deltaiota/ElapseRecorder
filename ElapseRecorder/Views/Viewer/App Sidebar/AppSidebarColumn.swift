@@ -3,25 +3,30 @@ import Luminare
 import SFSafeSymbols
 import SwiftUI
 
-/// Whitelisted and stale apps with per-app capture actions.
+/// Whitelisted and historical apps with per-app capture actions.
 struct AppSidebarColumn: View {
     let store: StoreOf<ViewerFeature>
     var captureConfiguration: ViewerView.CaptureConfiguration
     var actions: ViewerView.Actions
 
     @State private var appPendingDeletion: AppCaptureSummary?
+    @FocusState private var focusedGroup: String?
 
     var body: some View {
-        let (whitelisted, stale) = appRows
+        let (whitelisted, history) = appRows
         LuminareSidebar {
             if !whitelisted.isEmpty {
                 appSection("Whitelist", items: whitelisted)
             }
-            if !stale.isEmpty {
-                appSection("Stale", items: stale)
+            if !history.isEmpty {
+                appSection("History", items: history)
             }
         }
         .luminareSidebarOverflow(10)
+        .libraryFocus(.apps, focused: focusedGroup != nil) {
+            let preferHistory = history.contains { $0.id == store.selectedBundleIdentifier }
+            focusedGroup = (preferHistory ? history.first : whitelisted.first ?? history.first)?.id
+        }
         .confirmationDialog(
             Text("Delete All Captures"),
             isPresented: Binding(
@@ -52,6 +57,7 @@ struct AppSidebarColumn: View {
             } row: { context in
                 appRow(context)
             }
+            .focused($focusedGroup, equals: items[0].id)
             // The sidebar's fade margins are not rows in either child list.
             .luminareContentMargins(0)
             .luminareListFixedHeight(until: .infinity)
@@ -126,7 +132,7 @@ struct AppSidebarColumn: View {
         Set(captureConfiguration.whitelistConfigs.map(\.bundleIdentifier))
     }
 
-    private var appRows: (whitelisted: [AppSidebarRow.Model], stale: [AppSidebarRow.Model]) {
+    private var appRows: (whitelisted: [AppSidebarRow.Model], history: [AppSidebarRow.Model]) {
         var captures = Dictionary(store.apps.lazy.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         var whitelisted = captureConfiguration.whitelistConfigs.map { config in
             let app = captures.removeValue(forKey: config.id) ?? AppCaptureSummary(
@@ -135,21 +141,25 @@ struct AppSidebarColumn: View {
             )
             return rowModel(app, config: config)
         }
-        var stale = captures.values.map { rowModel($0, config: nil) }
+        var history = captures.values.map { rowModel($0, config: nil) }
         whitelisted.sort(by: orderedByName)
-        stale.sort(by: orderedByName)
-        return (whitelisted, stale)
+        history.sort(by: orderedByName)
+        return (whitelisted, history)
     }
 
     private func rowModel(_ app: AppCaptureSummary, config: WhitelistedAppConfig?) -> AppSidebarRow.Model {
-        let session = captureConfiguration.activeSessions[app.id]
+        let status = captureConfiguration.recordingStatus(
+            bundleIdentifier: app.id,
+            config: config
+        )
         return AppSidebarRow.Model(
             app: app,
             identity: InstalledAppIdentity(app: app),
-            command: config.map { ViewerView.CaptureCommand(config: $0, isCapturing: session != nil) },
+            command: config.map {
+                ViewerView.CaptureCommand(config: $0, hasLiveSession: status.hasLiveSession)
+            },
             isRunning: captureConfiguration.runningApplications[app.id] != nil,
-            isCapturing: session?.isCapturing == true,
-            unavailableReason: session?.captureUnavailableReason
+            recordingStatus: status
         )
     }
 

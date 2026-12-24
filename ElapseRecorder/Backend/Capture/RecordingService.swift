@@ -13,8 +13,6 @@ nonisolated struct RecordingSessionSnapshot: Equatable {
     let isCaptureInFlight: Bool
     let captureUnavailableReason: CaptureUnavailableReason?
     let pauseReason: RecordingPauseReason?
-
-    var isCapturing: Bool { pauseReason == nil }
 }
 
 nonisolated enum RecordingServiceEvent: Equatable {

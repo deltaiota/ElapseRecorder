@@ -7,11 +7,11 @@ import TranslateKit
 /// Live sessions stay pinned above the collapsible day sections.
 struct SessionListColumn: View {
     let store: StoreOf<ViewerFeature>
+    var captureConfiguration = ViewerView.CaptureConfiguration()
 
     @State private var collapsedSessionDaySections: [SessionDaySection.ID] = []
     @State private var sessionPendingDeletion: CaptureSessionSummary?
     @FocusState private var focusedList: UUID?
-    @Environment(\.luminareFormSpacing) private var formSpacing
     @Environment(\.luminareAnimation) private var animation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -34,7 +34,13 @@ struct SessionListColumn: View {
                             .controlSize(.small)
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 12)
-                    } else if !store.sessions.isEmpty {
+                    } else if store.sessions.isEmpty {
+                        Label("No Sessions", systemSymbol: .film)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 24)
+                    } else {
                         sessionGroups.id(app)
                     }
                 }
@@ -70,42 +76,61 @@ struct SessionListColumn: View {
         let active = activeSessions
         let days = sessionDaySections
         return ScrollViewReader { proxy in
-            LuminareForm {
-                LazyVStack(spacing: formSpacing) {
-                    if !active.isEmpty {
-                        LuminareSection { sessionList(active) }
-                            .id(active.first?.id)
+            LuminareForm(pinsSectionHeaders: true) {
+                if let first = active.first {
+                    LuminareSection { sessionList(active) }
+                        .id(first.id)
+                }
+                ForEach(days) { section in
+                    let expanded = $collapsedSessionDaySections[contains: section.day].negate()
+                    let groupID = section.sessions[0].id
+                    LuminareSection {
+                        if expanded.wrappedValue { sessionList(section.sessions) }
+                    } header: {
+                        dayHeader(section.day, expanded: expanded)
                     }
-                    ForEach(days) { section in
-                        let expanded = $collapsedSessionDaySections[contains: section.day].negate()
-                        LuminareSection {
-                            if expanded.wrappedValue { sessionList(section.sessions) }
-                        } header: {
-                            dayHeader(section.day, expanded: expanded)
-                        }
-                        .luminareBorderedStates(expanded.wrappedValue ? .default : .none)
-                        .id(section.sessions.first?.id)
+                    .luminareBorderedStates(expanded.wrappedValue ? .default : .none)
+                    .id(groupID)
+                    .onChange(of: expanded.wrappedValue) { _, open in
+                        // A pinned header must not scroll out with its disappearing rows.
+                        if !open { proxy.scrollTo(groupID) }
                     }
                 }
             }
-            .onKeyPress(keys: [.upArrow, .downArrow]) { key in
-                // Each date has its own table; treat visible days as one keyboard sequence.
-                let groups = [active] + days.compactMap { collapsedSessionDaySections.contains($0.day) ? nil : $0.sessions }
-                let sessions = groups.joined()
-                let previous = sessions.firstIndex { $0.id == store.selectedSessionID }
-                let next: CaptureSessionSummary?
-                if key.key == .downArrow {
-                    next = previous.map { sessions[sessions.index(after: $0)...].first } ?? sessions.first
-                } else if let previous {
-                    next = sessions[..<previous].last
-                } else {
-                    next = sessions.last
+            .libraryFocus(.sessions, focused: focusedList != nil) {
+                let visible = days.lazy.filter { !collapsedSessionDaySections.contains($0.day) }
+                let selected = visible.first { $0.sessions.contains { $0.id == store.selectedSessionID } }
+                let target = selected?.sessions.first ?? active.first ?? visible.first?.sessions.first
+                if let id = target?.id {
+                    proxy.scrollTo(id)
+                    focusedList = id
                 }
-                guard let next else { return .handled }
-                select(next)
-                let groupID = groups.first { group in group.contains { $0.id == next.id } }?.first?.id
-                proxy.scrollTo(groupID)
-                focusedList = groupID
+            }
+            .onKeyPress(keys: [.upArrow, .downArrow]) { key in
+                // Keep a hidden current selection in sequence so collapsing its day still
+                // moves to the nearest visible row rather than jumping to a list edge.
+                let forward = key.key == .downArrow
+                let selected = store.selectedSessionID
+                var found = selected == nil
+                for index in 0 ... days.count {
+                    let group = forward ? index : days.count - index
+                    let sessions = group == 0 ? active : days[group - 1].sessions
+                    if group > 0, collapsedSessionDaySections.contains(days[group - 1].day) {
+                        if !found { found = sessions.contains { $0.id == selected } }
+                        continue
+                    }
+                    for row in sessions.indices {
+                        let next = sessions[forward ? row : sessions.count - 1 - row]
+                        if found {
+                            select(next)
+                            let groupID = sessions[0].id
+                            proxy.scrollTo(groupID)
+                            focusedList = groupID
+                            return .handled
+                        }
+                        found = next.id == selected
+                    }
+                }
                 return .handled
             }
         }
@@ -133,7 +158,7 @@ struct SessionListColumn: View {
 
     private func sessionList(_ sessions: [CaptureSessionSummary]) -> some View {
         LibraryList(items: sessions, selection: store.selectedSessionID, onSelect: select) { session in
-            sessionRow(session, isRecording: session.endedAt == nil)
+            sessionRow(session)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
         }
@@ -145,7 +170,8 @@ struct SessionListColumn: View {
     }
 
     @ViewBuilder
-    private func sessionRow(_ session: CaptureSessionSummary, isRecording: Bool) -> some View {
+    private func sessionRow(_ session: CaptureSessionSummary) -> some View {
+        let status = recordingStatus(for: session)
         let label = Label {
             VStack(alignment: .leading) {
                 Text(session.startedAt, format: .dateTime.hour().minute())
@@ -157,15 +183,16 @@ struct SessionListColumn: View {
                 .font(.caption)
             }
         } icon: {
-            Image(systemSymbol: sessionSymbol(session, isRecording: isRecording))
+            Image(systemSymbol: sessionSymbol(session, status: status))
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(sessionIconStyle(session, isRecording: isRecording))
-                .symbolEffect(.pulse, options: .repeating, isActive: isRecording)
+                .foregroundStyle(sessionIconStyle(session, status: status))
+                .accessibilityLabel(status.accessibilityTitle)
+                .accessibilityHidden(!status.hasLiveSession)
         }
 
         // A recording session can't be deleted while it's open, so only ended sessions
         // expose delete actions.
-        if isRecording {
+        if session.endedAt == nil {
             label
         } else {
             label
@@ -189,10 +216,12 @@ struct SessionListColumn: View {
         }
     }
 
-    /// Storage icons are deliberately different in both silhouette and fill:
-    /// photos = standalone frames, stack + play badge = mixed, filled archive = video-backed.
-    private func sessionSymbol(_ session: CaptureSessionSummary, isRecording: Bool) -> SFSymbol {
-        guard !isRecording else { return .recordCircle }
+    /// Ended or unmatched sessions retain storage-specific silhouettes and fills.
+    private func sessionSymbol(
+        _ session: CaptureSessionSummary,
+        status: CapturePresentationStatus
+    ) -> SFSymbol {
+        if let symbol = status.systemSymbol { return symbol }
         switch session.storageState {
         case .uncompacted:
             return .photoOnRectangle
@@ -205,9 +234,9 @@ struct SessionListColumn: View {
 
     private func sessionIconStyle(
         _ session: CaptureSessionSummary,
-        isRecording: Bool
+        status: CapturePresentationStatus
     ) -> AnyShapeStyle {
-        if isRecording { return AnyShapeStyle(.red) }
+        if status.hasLiveSession { return AnyShapeStyle(status.color) }
         switch session.storageState {
         case .uncompacted:
             return AnyShapeStyle(.secondary)
@@ -216,6 +245,18 @@ struct SessionListColumn: View {
         case .compacted:
             return AnyShapeStyle(Color.accentColor)
         }
+    }
+
+    private func recordingStatus(for session: CaptureSessionSummary) -> CapturePresentationStatus {
+        guard session.endedAt == nil else { return .idle }
+        let config = captureConfiguration.whitelistConfigs.first {
+            $0.bundleIdentifier == session.bundleIdentifier
+        }
+        return captureConfiguration.recordingStatus(
+            bundleIdentifier: session.bundleIdentifier,
+            config: config,
+            sessionID: session.id
+        )
     }
 
     private func sessionSummaryItems(_ session: CaptureSessionSummary) -> [CountSummary.Item] {

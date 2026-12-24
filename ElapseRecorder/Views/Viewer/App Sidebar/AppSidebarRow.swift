@@ -18,16 +18,14 @@ struct AppSidebarRow: View {
 
             VStack(alignment: .leading) {
                 HStack(spacing: 5) {
-                    if let indicator = model.captureIndicator {
-                        let dot = Circle().fill(indicator.color).frame(width: 7, height: 7)
-                        if let reason = indicator.reason {
-                            LuminareToolTip(arrowEdge: .trailing) {
-                                Text(reason.title)
-                            } label: {
-                                dot.accessibilityLabel(reason.title)
-                            }
-                        } else {
-                            dot.accessibilityLabel("Capturing")
+                    if let symbol = model.recordingStatus.systemSymbol {
+                        LuminareToolTip(arrowEdge: .trailing) {
+                            Text(model.recordingStatus.accessibilityTitle)
+                        } label: {
+                            Image(systemSymbol: symbol)
+                                .font(.caption2)
+                                .foregroundStyle(model.recordingStatus.color)
+                                .accessibilityLabel(model.recordingStatus.accessibilityTitle)
                         }
                     }
 
@@ -71,7 +69,8 @@ struct AppSidebarRow: View {
         if model.app.totalActiveDuration >= 1 {
             items.append(
                 .init(
-                    text: durationLabel(model.app.totalActiveDuration),
+                    text: Duration.seconds(model.app.totalActiveDuration)
+                        .formatted(.units(width: .narrow, maximumUnitCount: 2)),
                     systemSymbol: .clock,
                     isMonospaced: true
                 )
@@ -81,59 +80,15 @@ struct AppSidebarRow: View {
         return items
     }
 
-    private func durationLabel(_ interval: TimeInterval) -> String {
-        let totalSeconds = max(1, Int(interval.rounded()))
-        let hours = totalSeconds / 3600
-        let minutes = totalSeconds % 3600 / 60
-        let seconds = totalSeconds % 60
-
-        if hours > 0 {
-            return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h"
-        }
-        if minutes > 0 {
-            return seconds > 0 ? "\(minutes)m \(seconds)s" : "\(minutes)m"
-        }
-        return "\(seconds)s"
-    }
-
     struct Model: Identifiable {
         let app: AppCaptureSummary
         let identity: InstalledAppIdentity
         let command: ViewerView.CaptureCommand?
         let isRunning: Bool
-        let isCapturing: Bool
-        var unavailableReason: CaptureUnavailableReason?
+        let recordingStatus: CapturePresentationStatus
 
         var id: String { app.id }
         var isWhitelisted: Bool { command != nil }
-
-        var captureIndicator: CaptureIndicator? {
-            if let unavailableReason { return .unavailable(unavailableReason) }
-            return isCapturing ? .capturing : nil
-        }
-    }
-
-    enum CaptureIndicator: Equatable {
-        case capturing
-        case unavailable(CaptureUnavailableReason)
-
-        var color: Color {
-            switch self {
-            case .capturing:
-                .red
-            case .unavailable:
-                .yellow
-            }
-        }
-
-        var reason: CaptureUnavailableReason? {
-            switch self {
-            case .capturing:
-                nil
-            case let .unavailable(reason):
-                reason
-            }
-        }
     }
 }
 
@@ -145,7 +100,7 @@ struct AppSidebarRow: View {
             identity: InstalledAppIdentity(app: app),
             command: .pauseAuto,
             isRunning: true,
-            isCapturing: false
+            recordingStatus: .pausedByUser
         )
     )
     .padding()

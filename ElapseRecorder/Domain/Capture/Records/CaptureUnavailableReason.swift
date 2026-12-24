@@ -6,7 +6,7 @@ nonisolated enum CaptureUnavailableReason: String, Codable, Equatable {
     var title: String {
         switch self {
         case .windowMinimized:
-            "Window hidden or unavailable for capture"
+            String(localized: "Window unavailable")
         }
     }
 }

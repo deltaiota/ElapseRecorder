@@ -9,12 +9,13 @@ struct ViewerView: View {
     var captureConfiguration = CaptureConfiguration()
     var actions = Actions()
     @State private var refreshTrigger = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let context = selectedAppContext
         VStack(spacing: 0) {
             LuminarePane {
-                SessionListColumn(store: store)
+                SessionListColumn(store: store, captureConfiguration: captureConfiguration)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } header: {
                 HStack(spacing: 10) {
@@ -35,8 +36,7 @@ struct ViewerView: View {
                         actions.refresh()
                         refreshTrigger += 1
                     } label: {
-                        Image(systemSymbol: .arrowCounterclockwise)
-                            .symbolEffect(.rotate, options: .speed(8), value: refreshTrigger)
+                        refreshIcon
                     }
                     .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
                     .accessibilityLabel("Refresh")
@@ -50,6 +50,16 @@ struct ViewerView: View {
                     .id(context.app.id)
                     .padding(16)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var refreshIcon: some View {
+        if reduceMotion {
+            Image(systemSymbol: .arrowCounterclockwise)
+        } else {
+            Image(systemSymbol: .arrowCounterclockwise)
+                .symbolEffect(.rotate, options: .speed(8), value: refreshTrigger)
         }
     }
 
@@ -97,12 +107,16 @@ struct ViewerView: View {
             return nil
         }
 
+        let config = captureConfiguration.whitelistConfigs
+            .first { $0.bundleIdentifier == selectedApp.bundleIdentifier }
         return CaptureSettingsView.Context(
             app: selectedApp,
-            whitelistConfig: captureConfiguration.whitelistConfigs
-                .first { $0.bundleIdentifier == selectedApp.bundleIdentifier },
+            whitelistConfig: config,
             isRunning: captureConfiguration.runningApplications[selectedApp.id] != nil,
-            isCapturing: captureConfiguration.activeSessions[selectedApp.id] != nil
+            recordingStatus: captureConfiguration.recordingStatus(
+                bundleIdentifier: selectedApp.id,
+                config: config
+            )
         )
     }
 }
@@ -112,15 +126,30 @@ extension ViewerView {
         var whitelistConfigs: [WhitelistedAppConfig] = []
         var runningApplications: [String: RunningApplication] = [:]
         var activeSessions: [String: RecordingSessionSnapshot] = [:]
+
+        func recordingStatus(
+            bundleIdentifier: String,
+            config: WhitelistedAppConfig?,
+            sessionID: UUID? = nil
+        ) -> CapturePresentationStatus {
+            guard let application = runningApplications[bundleIdentifier] else { return .idle }
+            return CapturePresentationStatus(
+                snapshot: activeSessions[bundleIdentifier],
+                config: config,
+                bundleIdentifier: bundleIdentifier,
+                processIdentifier: application.processIdentifier,
+                sessionID: sessionID
+            )
+        }
     }
 
     enum CaptureCommand: Equatable {
         case pauseAuto, resumeAuto, startCapture, stopCapture
 
-        init(config: WhitelistedAppConfig, isCapturing: Bool) {
+        init(config: WhitelistedAppConfig, hasLiveSession: Bool) {
             self = switch config.captureMode {
             case .auto: config.isEnabled ? .pauseAuto : .resumeAuto
-            case .manual: isCapturing ? .stopCapture : .startCapture
+            case .manual: hasLiveSession ? .stopCapture : .startCapture
             }
         }
 

@@ -216,6 +216,7 @@ struct AppView: View {
     private func diagnosticSession(_ active: RecordingSessionSnapshot) -> some View {
         let sessionID = String(active.handle.sessionID.uuidString.prefix(8))
         let app = active.application
+        let status = diagnosticStatus(active)
         return HStack(spacing: 9) {
             AppIconView(icon: InstalledAppIdentity(bundleIdentifier: app.bundleIdentifier, recordedName: app.displayName).icon)
                 .frame(width: 28, height: 28)
@@ -227,12 +228,10 @@ struct AppView: View {
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 2) {
-                if active.captureUnavailableReason != nil {
-                    Text("Window unavailable").foregroundStyle(.orange)
-                } else if active.isCaptureInFlight {
-                    Text("Capturing").foregroundStyle(.red)
-                } else {
-                    Text("Waiting")
+                if let symbol = status.systemSymbol {
+                    Label(status.title, systemSymbol: symbol)
+                        .foregroundStyle(status.color)
+                        .accessibilityLabel(status.accessibilityTitle)
                 }
                 Text("Every \(Int(active.config.captureInterval))s")
                     .font(.caption)
@@ -273,8 +272,19 @@ struct AppView: View {
 
     private var activeCaptureSessions: [RecordingSessionSnapshot] {
         store.captureEngine.activeSessions.values
-            .filter(\.isCapturing)
+            .filter { diagnosticStatus($0).hasLiveSession }
             .sorted { $0.config.displayName < $1.config.displayName }
+    }
+
+    private func diagnosticStatus(_ snapshot: RecordingSessionSnapshot) -> CapturePresentationStatus {
+        let bundleIdentifier = snapshot.handle.bundleIdentifier
+        guard let application = store.captureEngine.runningApplications[bundleIdentifier] else { return .idle }
+        return CapturePresentationStatus(
+            snapshot: snapshot,
+            config: store.whitelistConfigs.first { $0.bundleIdentifier == bundleIdentifier },
+            bundleIdentifier: bundleIdentifier,
+            processIdentifier: application.processIdentifier
+        )
     }
 
     private var viewerActions: ViewerView.Actions {

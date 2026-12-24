@@ -6,7 +6,6 @@ import LaunchAtLogin
 import SFSafeSymbols
 import Sparkle
 import SwiftUI
-import TranslateKit
 
 struct MenuBarView: View {
     @Bindable var store: StoreOf<AppFeature>
@@ -60,10 +59,11 @@ struct MenuBarView: View {
         if let context = frontmostAppContext {
             Section(context.application.displayName) {
                 if let config = context.config {
-                    Label(
-                        frontmostCaptureStatusTitle(context),
-                        systemSymbol: context.isCapturing ? .recordCircle : .pauseCircle
-                    )
+                    if let symbol = context.recordingStatus.systemSymbol {
+                        Label(context.recordingStatus.title, systemSymbol: symbol)
+                            .foregroundStyle(context.recordingStatus.color)
+                            .accessibilityLabel(context.recordingStatus.accessibilityTitle)
+                    }
 
                     Picker("Capture Mode", selection: captureModeBinding(for: context.application.bundleIdentifier)) {
                         Text("Auto Capture")
@@ -151,15 +151,31 @@ struct MenuBarView: View {
             return nil
         }
 
+        let config = whitelistConfig(for: application.bundleIdentifier)
         return FrontmostAppContext(
             application: application,
-            config: whitelistConfig(for: application.bundleIdentifier),
-            session: store.captureEngine.activeSessions[application.bundleIdentifier]
+            config: config,
+            recordingStatus: CapturePresentationStatus(
+                snapshot: store.captureEngine.activeSessions[application.bundleIdentifier],
+                config: config,
+                bundleIdentifier: application.bundleIdentifier,
+                processIdentifier: application.processIdentifier
+            )
         )
     }
 
     private var captureCountTitle: String {
-        let count = store.captureEngine.activeSessions.values.count(where: \.isCapturing)
+        let count = store.captureEngine.activeSessions.values.count { snapshot in
+            guard let config = whitelistConfig(for: snapshot.handle.bundleIdentifier),
+                  let application = store.captureEngine.runningApplications[snapshot.handle.bundleIdentifier]
+            else { return false }
+            return CapturePresentationStatus(
+                snapshot: snapshot,
+                config: config,
+                bundleIdentifier: application.bundleIdentifier,
+                processIdentifier: application.processIdentifier
+            ).isCapturing
+        }
         return String(localized: "Capturing \(count) Apps")
     }
 
@@ -179,26 +195,6 @@ struct MenuBarView: View {
 
     private func whitelistConfig(for bundleIdentifier: String) -> WhitelistedAppConfig? {
         store.whitelistConfigs.first { $0.bundleIdentifier == bundleIdentifier }
-    }
-
-    private func frontmostCaptureStatusTitle(_ context: FrontmostAppContext) -> String {
-        if let session = context.session {
-            if case let .storageUnavailable(reason) = session.pauseReason {
-                return reason == .maintenanceInProgress
-                    ? String(localized: "Capture paused for storage maintenance.")
-                    : String(localized: "Capture paused because storage is unavailable.")
-            }
-            if session.isCapturing { return #tk("Capturing") }
-        }
-
-        switch context.config?.captureMode {
-        case .auto:
-            return context.config?.isEnabled == true ? #tk("Auto Capture Ready") : #tk("Auto Capture Paused")
-        case .manual:
-            return #tk("Manual Capture Stopped")
-        case nil:
-            return #tk("Not Whitelisted")
-        }
     }
 
     private func autoCaptureBinding(for bundleIdentifier: String) -> Binding<Bool> {
@@ -260,9 +256,8 @@ struct MenuBarView: View {
     private struct FrontmostAppContext {
         var application: RunningApplication
         var config: WhitelistedAppConfig?
-        var session: RecordingSessionSnapshot?
-        var hasSession: Bool { session != nil }
-        var isCapturing: Bool { session?.isCapturing == true }
+        var recordingStatus: CapturePresentationStatus
+        var hasSession: Bool { recordingStatus.hasLiveSession }
     }
 
     private static let defaultScreenshotQualityPreset = ScreenshotQualityPreset(

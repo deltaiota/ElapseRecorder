@@ -2240,6 +2240,22 @@
         }
       }
     },
+    "History" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "History"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "历史记录"
+          }
+        }
+      }
+    },
     "Higher Quality" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2482,6 +2498,22 @@
         }
       }
     },
+    "Loading screenshots…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading screenshots…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载截图…"
+          }
+        }
+      }
+    },
     "Loading sessions…" : {
       "localizations" : {
         "en" : {
@@ -2494,6 +2526,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在加载会话…"
+          }
+        }
+      }
+    },
+    "Loading timeline…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading timeline…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载时间线…"
           }
         }
       }
@@ -2606,86 +2654,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MB"
-          }
-        }
-      }
-    },
-    "MenuBarView.FrontmostCaptureStatusTitle.autoCapturePaused" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auto Capture Paused"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自动捕获已暂停"
-          }
-        }
-      }
-    },
-    "MenuBarView.FrontmostCaptureStatusTitle.autoCaptureReady" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auto Capture Ready"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自动捕获就绪"
-          }
-        }
-      }
-    },
-    "MenuBarView.FrontmostCaptureStatusTitle.capturing" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Capturing"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "捕获中"
-          }
-        }
-      }
-    },
-    "MenuBarView.FrontmostCaptureStatusTitle.manualCaptureStopped" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manual Capture Stopped"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手动捕获已停止"
-          }
-        }
-      }
-    },
-    "MenuBarView.FrontmostCaptureStatusTitle.notWhitelisted" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not Whitelisted"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未列入白名单"
           }
         }
       }
@@ -2878,6 +2846,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暂无截图"
+          }
+        }
+      }
+    },
+    "No Sessions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Sessions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无会话"
           }
         }
       }
@@ -3088,6 +3072,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "PID %1$@ · 会话%2$@"
+          }
+        }
+      }
+    },
+    "Paused" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已暂停"
           }
         }
       }
@@ -3993,22 +3993,6 @@
         }
       }
     },
-    "Stale" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stale"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已失效"
-          }
-        }
-      }
-    },
     "Start" : {
       "localizations" : {
         "en" : {
@@ -4085,6 +4069,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请先停止捕获，再删除正在录制的会话。"
+          }
+        }
+      }
+    },
+    "Storage maintenance" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage maintenance"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在维护存储"
+          }
+        }
+      }
+    },
+    "Storage unavailable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage unavailable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存储不可用"
           }
         }
       }
@@ -4522,22 +4538,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "白名单应用"
-          }
-        }
-      }
-    },
-    "Whitelist this app to configure capture." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Whitelist this app to configure capture."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将此应用加入白名单以配置捕获。"
           }
         }
       }

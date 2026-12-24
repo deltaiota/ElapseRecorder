@@ -8,7 +8,7 @@ struct CaptureSettingsView: View {
         var app: AppCaptureSummary
         var whitelistConfig: WhitelistedAppConfig?
         var isRunning: Bool
-        var isCapturing: Bool
+        var recordingStatus: CapturePresentationStatus
     }
 
     let context: Context
@@ -44,10 +44,10 @@ struct CaptureSettingsView: View {
                 .luminareRoundingBehavior(bottom: true)
             }
         } else {
-            Label("Whitelist this app to configure capture.", systemSymbol: .minusCircle)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Add to Whitelist", systemSymbol: .plusCircle) {
+                actions.addToWhitelist(context.app)
+            }
+            .luminareContentSize(hasFixedHeight: true)
         }
     }
 
@@ -78,7 +78,10 @@ struct CaptureSettingsView: View {
     }
 
     private func captureButton(_ config: WhitelistedAppConfig) -> some View {
-        let command = ViewerView.CaptureCommand(config: config, isCapturing: context.isCapturing)
+        let command = ViewerView.CaptureCommand(
+            config: config,
+            hasLiveSession: context.recordingStatus.hasLiveSession
+        )
         return Button {
             actions.perform(command, for: context.app)
         } label: {
@@ -91,7 +94,7 @@ struct CaptureSettingsView: View {
             }
         }
         .accessibilityLabel(command.title)
-        .disabled(config.captureMode == .manual && !context.isRunning)
+        .disabled(command == .startCapture && !context.isRunning)
         .help(command.title)
         .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: command)
     }
@@ -105,7 +108,7 @@ struct CaptureSettingsView: View {
             app: AppCaptureSummary(bundleIdentifier: "com.apple.TextEdit", displayName: "TextEdit", sessionCount: 3, screenshotCount: 128, lastCapturedAt: .now),
             whitelistConfig: WhitelistedAppConfig(bundleIdentifier: "com.apple.TextEdit", displayName: "TextEdit", captureInterval: 5, isEnabled: true),
             isRunning: true,
-            isCapturing: true
+            recordingStatus: .capturing
         ),
         actions: ViewerView.Actions()
     )

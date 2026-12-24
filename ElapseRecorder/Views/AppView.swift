@@ -8,11 +8,10 @@ import TranslateKit
 struct AppView: View {
     let store: StoreOf<AppFeature>
     @Binding var showsDetail: Bool
+    let presentation: LibraryPresentation
     @Environment(\.luminareTitleBarHeight) private var titleBarHeight
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var isShowingRecordingPermissionHint = false
-    @State private var isShowingStorageManagement = false
-    @State private var isShowingApplicationSelection = false
 
     var body: some View {
         let viewer = store.scope(state: \.viewer, action: \.viewer)
@@ -22,6 +21,8 @@ struct AppView: View {
             activeSessions: store.captureEngine.activeSessions
         )
         let actions = viewerActions
+        let storage = presentation.isPresented(.storage)
+        let whitelist = presentation.isPresented(.whitelist)
         LuminareDividedStack {
             VStack(spacing: 0) {
                 statusBar
@@ -33,23 +34,26 @@ struct AppView: View {
                 .padding(12)
             }
             .frame(width: 230)
+            .focusSection()
             .luminareBackground()
 
             ViewerView(store: viewer, showsDetail: $showsDetail, captureConfiguration: configuration, actions: actions)
+                .focusSection()
         }
-        .disabled(isShowingStorageManagement || isShowingApplicationSelection || viewer.export.status != nil)
-        .luminareModal(isPresented: $isShowingStorageManagement) {
-            StorageManagementView(store: viewer, isPresented: $isShowingStorageManagement)
+        .environment(presentation)
+        .libraryBackgroundBlocked(presentation.isShowingDialog || viewer.export.phase != nil)
+        .luminareModal(isPresented: storage) {
+            StorageManagementView(store: viewer, isPresented: storage)
         }
-        .luminareModal(isPresented: $isShowingApplicationSelection) {
+        .luminareModal(isPresented: whitelist) {
             ApplicationSelectionSheet(source: .whitelist(
                 excluding: Set(store.whitelistConfigs.map(\.bundleIdentifier)),
                 defaultInterval: store.defaultCaptureInterval,
                 add: { store.send(.addWhitelistConfigsButtonTapped($0)) }
-            ), isPresented: $isShowingApplicationSelection)
+            ), isPresented: whitelist)
         }
         .alert(Text(viewer.errorMessage ?? ""), isPresented: Binding(
-            get: { viewer.errorMessage != nil && !isShowingStorageManagement && !isShowingApplicationSelection },
+            get: { viewer.errorMessage != nil && !presentation.isShowingDialog },
             set: { if !$0 { viewer.send(.errorDismissed) } }
         )) {}
     }
@@ -93,7 +97,7 @@ struct AppView: View {
         LuminareButtonRow {
             Button("Manage Storage", systemSymbol: .externaldrive) {
                 store.send(.viewer(.storage(.presented)))
-                isShowingStorageManagement = true
+                presentation.dialog = .storage
             }
             .disabled(store.viewer.isMediaBusy)
             Button("Reveal Captures", systemSymbol: .folder) {
@@ -108,7 +112,8 @@ struct AppView: View {
 
     private var moreApps: some View {
         Button("More Apps…", systemSymbol: .plusApp) {
-            isShowingApplicationSelection = true
+            if store.viewer.isPreviewing { store.send(.viewer(.quickLookDismissed)) }
+            presentation.dialog = .whitelist
         }
         .buttonStyle(.luminare(tinted: true))
         .luminareContentSize(hasFixedHeight: true)
@@ -352,7 +357,7 @@ struct AppView: View {
     LuminareView {
         AppView(store: .init(initialState: AppFeature.State()) {
             AppFeature()
-        }, showsDetail: .constant(false))
+        }, showsDetail: .constant(false), presentation: LibraryPresentation())
     }
     .frame(width: 580, height: 660)
 }

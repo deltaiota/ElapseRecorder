@@ -12,6 +12,7 @@ struct ScreenshotGridBottomBar: View {
     var selectedCount: Int
     var onExport: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shrinkAnimationTrigger = 0
     @State private var growAnimationTrigger = 0
 
@@ -24,7 +25,7 @@ struct ScreenshotGridBottomBar: View {
                     zoomControls
                     interval
                     Spacer(minLength: 0)
-                    actions
+                    actions(compact: false)
                 }
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -32,7 +33,7 @@ struct ScreenshotGridBottomBar: View {
                         interval
                     }
                     Spacer(minLength: 0)
-                    actions
+                    actions(compact: false)
                 }
                 VStack(alignment: .trailing, spacing: 8) {
                     HStack(spacing: 12) {
@@ -40,21 +41,34 @@ struct ScreenshotGridBottomBar: View {
                         Spacer(minLength: 0)
                         interval
                     }
-                    actions
+                    actions(compact: false)
+                }
+                VStack(alignment: .trailing, spacing: 6) {
+                    zoomControls
+                    interval
+                    actions(compact: true)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(12)
         }
         .background(.bar)
     }
 
-    private var actions: some View {
+    private func actions(compact: Bool) -> some View {
         HStack(spacing: 8) {
             Button(action: onJumpToLatest) {
-                Label("Jump to Latest", systemSymbol: .arrowDownToLine)
-                    .padding(.horizontal, 10)
+                if compact {
+                    Image(systemSymbol: .arrowDownToLine).frame(width: 32)
+                } else {
+                    Label("Jump to Latest", systemSymbol: .arrowDownToLine)
+                        .padding(.horizontal, 10)
+                }
             }
             .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
+            .accessibilityLabel("Jump to Latest")
+            .help("Jump to Latest")
+
             Button(action: onExport) {
                 Label(exportTitle, systemSymbol: .squareAndArrowUp)
                     .lineLimit(1)
@@ -64,6 +78,8 @@ struct ScreenshotGridBottomBar: View {
             .buttonStyle(.luminare(tinted: true))
             .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
             .disabled(isExportDisabled)
+            .accessibilityLabel(exportTitle)
+            .help(exportTitle)
         }
         .layoutPriority(1)
     }
@@ -78,7 +94,7 @@ struct ScreenshotGridBottomBar: View {
         HStack(spacing: 6) {
             Button {
                 gridItemSize = gridItemSize.steppedDown()
-                shrinkAnimationTrigger += 1
+                if !reduceMotion { shrinkAnimationTrigger += 1 }
             } label: {
                 Image(systemSymbol: .photo)
                     .imageScale(.small)
@@ -102,7 +118,7 @@ struct ScreenshotGridBottomBar: View {
 
             Button {
                 gridItemSize = gridItemSize.steppedUp()
-                growAnimationTrigger += 1
+                if !reduceMotion { growAnimationTrigger += 1 }
             } label: {
                 Image(systemSymbol: .photo)
                     .imageScale(.large)

@@ -160,7 +160,7 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
     @MainActor
     func testMoveInvalidatesOldPreviewAndReloadsLibraryOnlyAfterSuccess() async {
         var initial = ViewerFeature.State()
-        initial.quickLookURL = URL(filePath: "/previous/frame.heic")
+        initial.preview = FramePreview(frameID: UUID(), item: .file(URL(filePath: "/previous/frame.heic")))
         let root = URL(filePath: "/new", directoryHint: .isDirectory)
         let store = TestStore(initialState: initial) { ViewerFeature() } withDependencies: {
             $0.maintenanceServiceClient.changeCaptureLocation = { destination, move, _, progress in
@@ -172,7 +172,7 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
             $0.persistenceClient.apps = { [] }
         }
         await store.send(.storageRequested(.changeLocation(root, moveExisting: true))) {
-            $0.quickLookURL = nil
+            $0.preview = nil
             $0.storage.operation = .movingCaptures(nil)
         }
         await store.receive(.storage(.moveProgress(0.5))) { $0.storage.operation = .movingCaptures(0.5) }

@@ -23,6 +23,12 @@ nonisolated extension Defaults.Keys {
     static let retentionMaxScreenshotCount = Key<Int>("retentionMaxScreenshotCount", default: 10000)
 
     static let showsLibraryDetails = Key<Bool>("showsLibraryDetails", default: false)
+    static let libraryCompactWindowWidth = Key<Double>("libraryCompactWindowWidth", default: 580)
+    static let libraryCompactWindowHeight = Key<Double>("libraryCompactWindowHeight", default: 660)
+    static let libraryExpandedWindowWidth = Key<Double>("libraryExpandedWindowWidth", default: 1310)
+    static let libraryExpandedWindowHeight = Key<Double>("libraryExpandedWindowHeight", default: 660)
+    static let libraryDetailWidth = Key<Double>("libraryDetailWidth", default: 729)
+    static let libraryTimelineWidth = Key<Double>("libraryTimelineWidth", default: 288)
     static let screenshotGridItemSize = Key<GridItemSize>("screenshotGridItemSize", default: .default)
     static let lastExportPreset = Key<ExportPreset>("lastExportPreset", default: .default)
 }

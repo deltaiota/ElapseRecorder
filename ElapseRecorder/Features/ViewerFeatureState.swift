@@ -6,9 +6,13 @@ extension ViewerFeature.State {
         return sessions.first { $0.id == selectedSessionID }
     }
 
-    /// One selected screenshot is the preview cursor. Only a multi-selection narrows the
-    /// export, and its chronological IDs must remain intact across page changes.
+    var galleryEntries: [CaptureTimelineEntry] {
+        isShowingFlatGallery ? flatTimelineEntries : windowTimelineEntries
+    }
+
+    /// Only an explicit multi-selection narrows the export. Preview navigation is independent.
     var exportSelection: FrameSelection? {
+        guard !isResolvingSelection else { return nil }
         if selectedScreenshotIDs.count >= 2 {
             guard case let .ids(ids) = cadenceSelection, ids.count == selectedScreenshotIDs.count else { return nil }
             return .ids(ids)
@@ -40,7 +44,6 @@ extension ViewerFeature.State {
     mutating func clearSelection() {
         selectedBundleIdentifier = nil
         sessions = []
-        isLoading = false
         isLoadingSessions = false
         clearSessionSelection()
     }
@@ -53,6 +56,7 @@ extension ViewerFeature.State {
         isShowingFlatGallery = false
         windows = []
         sessionTimeline = nil
+        isLoadingTimeline = false
         windowTimelineEntries = []
         flatTimelineEntries = []
         clearFramePage()
@@ -63,7 +67,7 @@ extension ViewerFeature.State {
         nextFramePage = nil
         frameTotalCount = 0
         scopeAverageInterval = nil
-        isLoadingMoreFrames = false
+        isLoadingFrames = false
         averageScreenshotInterval = nil
         cadenceSelection = nil
     }
@@ -177,8 +181,7 @@ extension ViewerFeature.State {
             if selectedScreenshotIDs.count < 2 { averageScreenshotInterval = scopeAverageInterval }
         }
         if position == .latest { jumpToLatestTrigger &+= 1 }
-        isLoadingMoreFrames = false
-        isLoading = false
+        isLoadingFrames = false
     }
 
     mutating func updateCompactedFrames(_ frames: [ScreenshotRecord]) {
@@ -206,18 +209,9 @@ extension ViewerFeature.State {
 
     mutating func clearScreenshotSelection() {
         selectedScreenshotIDs = []
-        quickLookURL = nil
+        isResolvingSelection = false
+        preview = nil
         cadenceSelection = frameQuery.map(FrameSelection.query)
         averageScreenshotInterval = scopeAverageInterval
-    }
-
-    func screenshotID(forFileURL url: URL) -> UUID? {
-        let entries = isShowingFlatGallery ? flatTimelineEntries : windowTimelineEntries
-        for entry in entries {
-            if case let .screenshot(record) = entry, record.fileURL == url {
-                return record.id
-            }
-        }
-        return nil
     }
 }

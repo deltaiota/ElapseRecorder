@@ -23,7 +23,7 @@ extension ViewerFeature {
     ) -> Effect<Action> {
         state.clearSessionSelection()
         state.selectedSessionID = sessionID
-        state.isLoading = sessionID != nil
+        state.isLoadingTimeline = sessionID != nil
 
         guard let sessionID else { return .none }
         return .merge(
@@ -36,7 +36,6 @@ extension ViewerFeature {
         guard let bundleIdentifier = state.selectedBundleIdentifier else { return .none }
         state.clearSessionSelection()
         state.isShowingFlatGallery = true
-        state.isLoading = true
         return beginFrameQuery(.init(scope: .app(bundleIdentifier: bundleIdentifier)), state: &state)
     }
 
@@ -50,7 +49,6 @@ extension ViewerFeature {
         state.selectedSegment = segment
         state.windowTimelineEntries = []
         state.clearScreenshotSelection()
-        state.isLoading = true
         let scope = windowID.map { FrameQuery.Scope.window(sessionID: sessionID, windowID: $0) }
             ?? .session(id: sessionID)
         let query = FrameQuery(
@@ -64,6 +62,7 @@ extension ViewerFeature {
     func beginFrameQuery(_ query: FrameQuery, state: inout State) -> Effect<Action> {
         state.clearFramePage()
         state.frameQuery = query
+        state.isLoadingFrames = true
         state.cadenceSelection = .query(query)
         return loadFramePage(query: query, position: .first)
     }
@@ -99,7 +98,7 @@ extension ViewerFeature {
                 let apps = try await persistence.apps()
                 await send(.appsLoaded(apps))
             } catch {
-                await send(.loadingFailed(error.localizedDescription))
+                await send(.appsFailed(error.localizedDescription))
             }
         }
         .cancellable(id: CancelID.apps, cancelInFlight: true)
@@ -135,7 +134,7 @@ extension ViewerFeature {
                 let timeline = try await persistence.sessionTimeline(sessionID)
                 await send(.sessionTimelineLoaded(timeline))
             } catch {
-                await send(.loadingFailed(error.localizedDescription))
+                await send(.timelineFailed(sessionID: sessionID, message: error.localizedDescription))
             }
         }
         .cancellable(id: CancelID.timeline, cancelInFlight: true)

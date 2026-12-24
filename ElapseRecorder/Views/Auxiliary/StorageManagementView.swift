@@ -61,7 +61,7 @@ struct StorageManagementView: View {
             .padding(16)
         }
         .frame(width: 560, height: 610)
-        .disabled(isSelectingApps)
+        .libraryBackgroundBlocked(isSelectingApps)
         .onExitCommand {
             if store.storage.operation == nil, !isSelectingApps { isPresented = false }
         }
@@ -134,7 +134,7 @@ struct StorageManagementView: View {
     }
 
     private func proposeLocation(_ url: URL?) {
-        if store.apps.isEmpty, !store.isLoading {
+        if store.apps.isEmpty, !store.isLoadingApps {
             store.send(.storageRequested(.changeLocation(url, moveExisting: false)))
         } else {
             proposedFolder = url

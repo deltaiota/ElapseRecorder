@@ -5,10 +5,12 @@ struct ViewerFeature: Reducer {
     @ObservableState
     struct State: Equatable {
         var apps: [AppCaptureSummary] = []
+        var isLoadingApps = false
         var sessions: [CaptureSessionSummary] = []
         var isLoadingSessions = false
         var windows: [WindowCaptureSummary] = []
         var sessionTimeline: SessionTimeline?
+        var isLoadingTimeline = false
         var windowTimelineEntries: [CaptureTimelineEntry] = []
         var flatTimelineEntries: [CaptureTimelineEntry] = []
         /// The complete frame scope currently represented by the bounded presentation page.
@@ -16,7 +18,8 @@ struct ViewerFeature: Reducer {
         var nextFramePage: FramePagePosition?
         var jumpToLatestTrigger = 0
         var frameTotalCount = 0
-        var isLoadingMoreFrames = false
+        var isLoadingFrames = false
+        var isResolvingSelection = false
         /// Keep the query's interval when the user temporarily selects a subset of frames.
         var scopeAverageInterval: TimeInterval?
         var averageScreenshotInterval: TimeInterval?
@@ -26,18 +29,12 @@ struct ViewerFeature: Reducer {
         var selectedWindowID: UUID?
         var selectedSegment: WindowTitleSegment?
         var selectedScreenshotIDs: Set<UUID> = []
-        var quickLookURL: URL? {
-            didSet {
-                if let preview = extractedPreview, preview.url != quickLookURL { extractedPreview = nil }
-            }
-        }
-
-        var extractedPreview: QuickLookImage?
+        var preview: FramePreview?
+        var isPreviewing: Bool { preview != nil }
         var export = ExportFeature.State()
         var storage = StorageFeature.State()
         var isMediaBusy: Bool { export.phase != nil || storage.operation != nil }
         var isShowingFlatGallery = false
-        var isLoading = false
         var errorMessage: String?
 
         enum SessionListSelection: Hashable {
@@ -61,11 +58,13 @@ struct ViewerFeature: Reducer {
     enum Action: Equatable {
         case task
         case appsLoaded([AppCaptureSummary])
+        case appsFailed(String)
         case appSelected(String?)
         case sessionsLoaded(bundleIdentifier: String, sessions: [CaptureSessionSummary], refreshing: UUID?)
         case sessionsFailed(bundleIdentifier: String, message: String)
         case windowsLoaded(sessionID: UUID, windows: [WindowCaptureSummary])
         case sessionTimelineLoaded(SessionTimeline)
+        case timelineFailed(sessionID: UUID, message: String)
         case windowSegmentSelected(windowID: UUID, segment: WindowTitleSegment)
         case windowPickerSelectionChanged(State.WindowPickerSelection?)
         case sessionListSelectionChanged(State.SessionListSelection?)
@@ -79,9 +78,14 @@ struct ViewerFeature: Reducer {
         case segmentCommitted(handle: RecordingSessionHandle, frameIDs: [UUID])
         case compactedFramesLoaded(query: FrameQuery, frames: [ScreenshotRecord])
         case screenshotSelectionChanged(Set<UUID>)
-        case quickLookURLChanged(URL?)
+        case selectAllScreenshots
+        case selectionResolved(FrameQuery, [UUID])
+        case selectionFailed(FrameQuery, String)
         case quickLookRequested(ScreenshotRecord)
+        case quickLookMoved(FrameStep)
+        case quickLookDismissed
         case previewReady(frameID: UUID, image: QuickLookImage)
+        case previewFailed(frameID: UUID, message: String)
         case refresh
         case revealScreenshotInFinder(ScreenshotRecord)
         case exportButtonTapped
@@ -99,5 +103,5 @@ struct ViewerFeature: Reducer {
     @Dependency(\.persistenceClient) var persistence
     @Dependency(\.videoFrameExtractorClient) var videoFrameExtractor
 
-    nonisolated enum CancelID: Hashable { case apps, sessions, windows, timeline, page, cadence, preview }
+    nonisolated enum CancelID: Hashable { case apps, sessions, windows, timeline, page, selection, cadence, preview }
 }

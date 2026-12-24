@@ -12,7 +12,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         state.sessions = [.init(id: UUID(), bundleIdentifier: "previous", displayName: "Previous", startedAt: .distantPast,
                                 endedAt: nil, windowCount: 1, screenshotCount: 1)]
         state.selectedSessionID = state.sessions[0].id
-        state.isLoading = true
+        state.isLoadingTimeline = true
         let results = AsyncStream<[CaptureSessionSummary]>.makeStream()
         let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {
             $0.persistenceClient.sessions = { _ in
@@ -23,7 +23,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         await store.send(.appSelected("current")) {
             $0.selectedBundleIdentifier = "current"
             $0.selectedSessionID = nil
-            $0.isLoading = false
+            $0.isLoadingTimeline = false
             $0.sessions = []
             $0.isLoadingSessions = true
         }
@@ -354,7 +354,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         state.selectedWindowID = UUID()
         state.sessions = [.init(id: current, bundleIdentifier: "current", displayName: "Current", startedAt: .distantPast,
                                 endedAt: nil, windowCount: 1, screenshotCount: 10)]
-        state.isLoading = true
+        state.isLoadingTimeline = true
         let store = TestStore(initialState: state) { ViewerFeature() }
         await store.send(.sessionsLoaded(bundleIdentifier: "previous", sessions: [], refreshing: previous))
         await store.send(.windowsLoaded(sessionID: previous, windows: []))
@@ -362,7 +362,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         await store.send(.framePageFailed(query: .init(scope: .session(id: previous)), message: "Previous session failed"))
         XCTAssertEqual(store.state.selectedSessionID, current)
         XCTAssertEqual(store.state.selectedWindowID, state.selectedWindowID)
-        XCTAssertTrue(store.state.isLoading)
+        XCTAssertTrue(store.state.isLoadingTimeline)
     }
 
     @MainActor
@@ -453,24 +453,26 @@ final class ViewerFeatureLibraryTests: XCTestCase {
                                      videoURL: URL(filePath: "/tmp/segment.mov"), videoPTSValue: 2, videoPTSTimescale: 30)
         let started = expectation(description: "Extracting the preview")
         let extraction = AsyncStream<Void>.makeStream()
-        let store = TestStore(initialState: ViewerFeature.State()) { ViewerFeature() } withDependencies: {
+        var initial = ViewerFeature.State()
+        initial.selectedScreenshotIDs = [frame.id]
+        let store = TestStore(initialState: initial) { ViewerFeature() } withDependencies: {
             $0.videoFrameExtractorClient.temporaryImageFileAtTime = { _, _ in
                 started.fulfill()
                 for await _ in extraction.stream {}
                 return QuickLookImage()
             }
         }
-        await store.send(.quickLookRequested(frame)) { $0.selectedScreenshotIDs = [frame.id] }
+        await store.send(.quickLookRequested(frame)) { $0.preview = FramePreview(frameID: frame.id) }
         await fulfillment(of: [started], timeout: 1)
-        await store.send(.quickLookURLChanged(nil))
+        await store.send(.quickLookDismissed) { $0.preview = nil }
         extraction.continuation.finish()
         await store.finish()
-        XCTAssertNil(store.state.quickLookURL)
+        XCTAssertNil(store.state.preview)
         XCTAssertEqual(store.state.selectedScreenshotIDs, [frame.id])
     }
 
     @MainActor
-    func testClearingSelectionRestoresFullScopeCadenceAndDismissesOnlyExtractedImages() async {
+    func testChangingSelectionRestoresCadenceButCannotAcceptALatePreview() async {
         let frameID = UUID()
         let otherID = UUID()
         let query = FrameQuery(scope: .app(bundleIdentifier: "paint"))
@@ -488,15 +490,8 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         }
         let preview = QuickLookImage()
         await store.send(.previewReady(frameID: frameID, image: preview))
-        await store.send(.previewReady(frameID: otherID, image: preview)) {
-            $0.extractedPreview = preview
-            $0.quickLookURL = preview.url
-        }
-        await store.send(.quickLookURLChanged(nil)) {
-            $0.quickLookURL = nil
-            $0.extractedPreview = nil
-        }
-        XCTAssertNil(store.state.extractedPreview)
+        await store.send(.previewReady(frameID: otherID, image: preview))
+        XCTAssertNil(store.state.preview)
     }
 
     @MainActor

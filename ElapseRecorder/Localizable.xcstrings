@@ -595,6 +595,22 @@
         }
       }
     },
+    "All Sessions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All Sessions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部会话"
+          }
+        }
+      }
+    },
     "Apply Now" : {
       "localizations" : {
         "en" : {
@@ -3671,6 +3687,22 @@
         }
       }
     },
+    "Screenshot unavailable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screenshot unavailable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取截图"
+          }
+        }
+      }
+    },
     "Screenshots" : {
       "localizations" : {
         "en" : {
@@ -3812,6 +3844,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "会话结束"
+          }
+        }
+      }
+    },
+    "Session Screenshots" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session Screenshots"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本会话截图"
           }
         }
       }
@@ -4329,6 +4377,22 @@
         }
       }
     },
+    "Timeline unavailable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timeline unavailable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载时间线"
+          }
+        }
+      }
+    },
     "Total %lld Screenshots" : {
       "localizations" : {
         "en" : {
@@ -4474,38 +4538,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "视频质量"
-          }
-        }
-      }
-    },
-    "View All Screenshots" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "View All Screenshots"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查看全部截图"
-          }
-        }
-      }
-    },
-    "Waiting" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Waiting"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "等待中"
           }
         }
       }

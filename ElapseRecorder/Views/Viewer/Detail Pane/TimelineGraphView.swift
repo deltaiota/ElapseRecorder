@@ -15,6 +15,7 @@ struct TimelineGraphView: View {
     private let events: [TimelineEvent]
     private let tracks: [TimelineEvent.Track]
     private let store: StoreOf<ViewerFeature>
+    @FocusState private var isFocused: Bool
 
     init(timeline: SessionTimeline, store: StoreOf<ViewerFeature>) {
         events = TimelineEvent.events(in: timeline)
@@ -39,6 +40,8 @@ struct TimelineGraphView: View {
                             store.send(.windowPickerSelectionChanged(.window(id: id)))
                         }
                     }
+                    .focused($isFocused)
+                    .libraryFocus(.timeline, focused: isFocused) { isFocused = true }
                 }
                 // Fit short timelines to their rows. Long ones scroll inside the section's border.
                 .luminareListFixedHeight(until: max(0, viewport.size.height - 2))

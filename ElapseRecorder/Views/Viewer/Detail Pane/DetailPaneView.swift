@@ -6,43 +6,35 @@ import SFSafeSymbols
 import SwiftUI
 
 struct DetailPaneView: View {
-    private static let timelineWidth: CGFloat = 288
-    static let minimumWidth = timelineWidth + 1 + CGFloat(GridItemSize.maximum) + 32
-
     @Bindable var store: StoreOf<ViewerFeature>
+    let presentation: LibraryPresentation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Default(.screenshotGridItemSize) private var gridItemSize
 
     var body: some View {
-        LuminareDividedStack {
+        LibraryDetailSplit {
             TimelineColumn(store: store)
-                .frame(width: Self.timelineWidth)
+                .environment(presentation)
+        } gallery: {
             LuminarePane {
-                Group {
-                    if store.isShowingFlatGallery {
-                        gallery(entries: store.flatTimelineEntries)
-                    } else if store.windowPickerSelection != nil {
-                        gallery(entries: store.windowTimelineEntries)
-                    } else if store.selectedSessionID != nil {
-                        ContentUnavailableView("Choose a Window", systemSymbol: .macwindow)
-                    } else {
-                        ContentUnavailableView("No screenshots", systemSymbol: .photo)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                gallery
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } header: {
                 galleryHeader
             }
+            .environment(presentation)
         }
-        .disabled(store.export.status != nil)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .libraryBackgroundBlocked(presentation.isShowingDialog || store.export.phase != nil)
         .overlay {
             if store.export.phase == .preparing {
                 ExportPreparationView { store.send(.export(.cancelButtonTapped)) }
             }
         }
-        .quickLookPreview(
-            $store.quickLookURL.sending(\.quickLookURLChanged),
-            in: quickLookItems
-        )
+        .quickLookPreview(Binding(
+            get: { store.preview?.item?.url },
+            set: { if $0 == nil { store.send(.quickLookDismissed) } }
+        ))
         .luminareModal(isPresented: .constant(store.export.status != nil)) {
             if let status = store.export.status {
                 ExportProgressSheet(
@@ -68,6 +60,9 @@ struct DetailPaneView: View {
             .font(.title2.weight(.semibold))
             .lineLimit(1)
             .truncationMode(.middle)
+            .contentTransition(reduceMotion ? .identity : .opacity)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: store.selectedSegment?.id)
+            .frame(minWidth: 64, alignment: .leading)
             Spacer(minLength: 0)
             if store.windowPickerSelection != nil, !store.windows.isEmpty { windowPicker }
         }
@@ -100,7 +95,9 @@ struct DetailPaneView: View {
             }
         }
         .luminareCompactPickerStyle(.menu)
-        .frame(maxWidth: 210, alignment: .trailing)
+        .frame(minWidth: 112, maxWidth: 210, alignment: .trailing)
+        .contentTransition(reduceMotion ? .identity : .opacity)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: store.selectedWindowID)
         .accessibilityLabel("Window")
     }
 
@@ -111,20 +108,35 @@ struct DetailPaneView: View {
         return String(localized: "Window \(window.displayNumber)")
     }
 
-    private func gallery(entries: [CaptureTimelineEntry]) -> some View {
-        ScreenshotGrid(
-            entries: entries,
-            selectedIDs: $store.selectedScreenshotIDs.sending(\.screenshotSelectionChanged),
-            itemSize: gridItemSize.value,
-            jumpToLatestTrigger: store.jumpToLatestTrigger,
-            pagingEdge: store.nextFramePage.map { $0.backwards ? .top : .bottom },
-            isQuickLookOpen: store.quickLookURL != nil,
-            openQuickLook: { store.send(.quickLookRequested($0)) },
-            revealScreenshot: { store.send(.revealScreenshotInFinder($0)) },
-            loadMore: { store.send(.loadMoreFramesRequested) }
-        )
-        .id(store.frameQuery)
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar() }
+    @ViewBuilder
+    private var gallery: some View {
+        if let query = store.frameQuery {
+            if store.isLoadingFrames, store.galleryEntries.isEmpty {
+                LibraryProgress(label: "Loading screenshots…")
+            } else {
+                ScreenshotGrid(
+                    entries: store.galleryEntries,
+                    selectedIDs: $store.selectedScreenshotIDs.sending(\.screenshotSelectionChanged),
+                    itemSize: gridItemSize.value,
+                    jumpToLatestTrigger: store.jumpToLatestTrigger,
+                    pagingEdge: store.nextFramePage.map { $0.backwards ? .top : .bottom },
+                    previewID: store.preview?.frameID,
+                    selectAll: { store.send(.selectAllScreenshots) },
+                    openQuickLook: { store.send(.quickLookRequested($0)) },
+                    dismissQuickLook: { store.send(.quickLookDismissed) },
+                    revealScreenshot: { store.send(.revealScreenshotInFinder($0)) },
+                    loadMore: { store.send(.loadMoreFramesRequested) }
+                )
+                .id(query)
+                .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar() }
+            }
+        } else if store.isLoadingTimeline {
+            Color.clear
+        } else if store.sessionTimeline?.lanes.isEmpty == false {
+            ContentUnavailableView("Choose a Window", systemSymbol: .macwindow)
+        } else {
+            ContentUnavailableView("No screenshots", systemSymbol: .photo)
+        }
     }
 
     private func bottomBar() -> some View {
@@ -143,26 +155,6 @@ struct DetailPaneView: View {
                 store.send(.exportButtonTapped)
             }
         )
-    }
-
-    /// Ordered screenshot file URLs for the grid currently shown. Quick Look uses these as
-    /// its navigable item set so arrow keys move between frames.
-    private var currentScreenshotURLs: [URL] {
-        let entries = store.isShowingFlatGallery ? store.flatTimelineEntries : store.windowTimelineEntries
-        return entries.compactMap { entry in
-            if case let .screenshot(record) = entry, case let .file(url) = record.frameSource { return url }
-            return nil
-        }
-    }
-
-    /// The Quick Look navigable set. The framework requires the current selection to be a member
-    /// of this array; a compacted frame is previewed from an extracted temp file that isn't in
-    /// the on-disk gallery, so fall back to previewing just that file (guards against an
-    /// out-of-range crash when the selection isn't among the gallery URLs).
-    private var quickLookItems: [URL] {
-        guard let current = store.quickLookURL else { return [] }
-        let items = currentScreenshotURLs
-        return items.contains(current) ? items : [current]
     }
 }
 
@@ -197,7 +189,8 @@ struct DetailPaneView: View {
             }()
         ) {
             ViewerFeature()
-        }
+        },
+        presentation: LibraryPresentation()
     )
     .frame(width: 720, height: 600)
 }

@@ -7,10 +7,11 @@ extension ViewerFeature {
         Scope(\.export, action: \.export) { export }
         Scope(\.storage, action: \.storage) { storage }
 
-        Reduce { state, action in
+        Reduce<State, Action> { state, action in
             switch action {
-            case .task:
-                state.isLoading = true
+            case .task, .storage(.presented):
+                state.isLoadingApps = true
+                state.preview = nil
                 return loadApps()
 
             case .refresh:
@@ -18,7 +19,12 @@ extension ViewerFeature {
 
             case let .appsLoaded(apps):
                 state.apps = apps
-                state.isLoading = false
+                state.isLoadingApps = false
+                return .none
+
+            case let .appsFailed(message):
+                state.isLoadingApps = false
+                state.errorMessage = message
                 return .none
 
             case let .appSelected(bundleIdentifier):
@@ -60,7 +66,12 @@ extension ViewerFeature {
                     state.windowTimelineEntries = []
                     state.clearFramePage()
                 }
-                state.isLoading = false
+                return .none
+
+            case let .timelineFailed(sessionID, message):
+                guard state.selectedSessionID == sessionID else { return .none }
+                state.isLoadingTimeline = false
+                state.errorMessage = message
                 return .none
 
             case let .sessionTimelineLoaded(timeline):
@@ -69,7 +80,7 @@ extension ViewerFeature {
                 // timeline must never replace an explicit selection or reopen a cleared gallery.
                 let isFirstVisit = state.sessionTimeline == nil && state.windowPickerSelection == nil
                 state.sessionTimeline = timeline
-                state.isLoading = false
+                state.isLoadingTimeline = false
                 if isFirstVisit, timeline.lanes.count == 1, let lane = timeline.lanes.first,
                    lane.segments.count <= 1, lane.screenshotCount > 0
                 {
@@ -90,7 +101,6 @@ extension ViewerFeature {
                     state.windowTimelineEntries = []
                     state.clearScreenshotSelection()
                     state.clearFramePage()
-                    state.isLoading = false
                     return .cancel(id: CancelID.page)
                 case .session:
                     return selectWindow(nil, state: &state)
@@ -112,20 +122,25 @@ extension ViewerFeature {
                 guard state.frameQuery == query,
                       position.cursor == nil || state.nextFramePage == position else { return .none }
                 state.apply(page, at: position)
+                if let step = state.preview?.waitingForPage {
+                    state.preview?.waitingForPage = nil
+                    if position.cursor != nil, !page.frames.isEmpty {
+                        return movePreview(step, state: &state)
+                    }
+                }
+                if position.cursor == nil, let id = state.preview?.frameID,
+                   !page.frames.contains(where: { $0.id == id }) { state.preview = nil }
                 return .none
 
             case let .framePageFailed(query, message):
                 guard state.frameQuery == query else { return .none }
-                state.isLoadingMoreFrames = false
-                state.isLoading = false
+                state.isLoadingFrames = false
+                state.preview?.waitingForPage = nil
                 state.errorMessage = message
                 return .none
 
             case .loadMoreFramesRequested:
-                guard let query = state.frameQuery, let next = state.nextFramePage,
-                      !state.isLoadingMoreFrames else { return .none }
-                state.isLoadingMoreFrames = true
-                return loadFramePage(query: query, position: next)
+                return loadNextPage(state: &state)
 
             case .jumpToLatestRequested:
                 guard let query = state.frameQuery else { return .none }
@@ -133,7 +148,7 @@ extension ViewerFeature {
                     state.jumpToLatestTrigger &+= 1
                     return .none
                 }
-                state.isLoadingMoreFrames = true
+                state.isLoadingFrames = true
                 return loadFramePage(query: query, position: .latest)
 
             case let .cadenceLoaded(selection, average):
@@ -161,8 +176,7 @@ extension ViewerFeature {
                 let summaries = loadSessions(bundleIdentifier: handle.bundleIdentifier)
                 guard let query = state.frameQuery else { return summaries }
                 let affected = Set(frameIDs)
-                let visible = state.isShowingFlatGallery ? state.flatTimelineEntries : state.windowTimelineEntries
-                guard visible.contains(where: { affected.contains($0.id) }) else { return summaries }
+                guard state.galleryEntries.contains(where: { affected.contains($0.id) }) else { return summaries }
                 // Only the media references changed. Replacing the whole grid with page one
                 // would lose the scroll position and widen an off-page selection on export.
                 return .merge(summaries, .run { send in
@@ -177,69 +191,47 @@ extension ViewerFeature {
             case let .compactedFramesLoaded(query, frames):
                 guard state.frameQuery == query else { return .none }
                 state.updateCompactedFrames(frames)
+                if let frame = frames.first(where: { $0.id == state.preview?.frameID }) {
+                    return showPreview(frame, state: &state)
+                }
                 return .none
 
             case let .screenshotSelectionChanged(ids):
-                state.selectedScreenshotIDs = ids
-                guard ids.count >= 2 else {
-                    state.cadenceSelection = state.frameQuery.map(FrameSelection.query)
-                    state.averageScreenshotInterval = state.scopeAverageInterval
-                    return .cancel(id: CancelID.cadence)
-                }
-                let visible = state.isShowingFlatGallery
-                    ? state.flatTimelineEntries
-                    : state.windowTimelineEntries
-                let orderedIDs = visible.compactMap { entry -> UUID? in
-                    guard case let .screenshot(record) = entry, ids.contains(record.id) else { return nil }
-                    return record.id
-                }
-                let selection = FrameSelection.ids(orderedIDs)
-                state.cadenceSelection = selection
-                state.averageScreenshotInterval = nil
-                return loadCadence(selection: selection)
+                return selectScreenshots(ids, state: &state)
 
-            case let .quickLookURLChanged(url):
-                state.quickLookURL = url
-                // Collapsing the workspace can precede the first extracted frame.
-                guard let url else { return .cancel(id: CancelID.preview) }
-                // The `.quickLookPreview` modifier drives this binding for both opening and
-                // arrow-key navigation, so keep the grid selection in sync with whatever
-                // frame Quick Look is showing.
-                if let id = state.screenshotID(forFileURL: url) {
-                    state.selectedScreenshotIDs = [id]
-                    state.cadenceSelection = state.frameQuery.map(FrameSelection.query)
-                    state.averageScreenshotInterval = state.scopeAverageInterval
-                }
-                return .none
+            case .selectAllScreenshots:
+                return selectAllScreenshots(state: &state)
 
-            case let .previewReady(frameID, image):
-                guard state.selectedScreenshotIDs == [frameID], state.storage.operation == nil else { return .none }
-                state.quickLookURL = image.url
-                state.extractedPreview = image
+            case let .selectionResolved(query, ordered):
+                guard state.frameQuery == query, state.isResolvingSelection else { return .none }
+                return applySelection(ordered, state: &state)
+
+            case let .selectionFailed(query, message):
+                guard state.frameQuery == query, state.isResolvingSelection else { return .none }
+                state.isResolvingSelection = false
+                state.errorMessage = message
                 return .none
 
             case let .quickLookRequested(record):
-                state.cadenceSelection = state.frameQuery.map(FrameSelection.query)
-                state.averageScreenshotInterval = state.scopeAverageInterval
-                switch record.frameSource {
-                case let .file(url):
-                    state.quickLookURL = url
-                    state.selectedScreenshotIDs = [record.id]
-                    return .cancel(id: CancelID.preview)
-                case let .videoFrame(video, presentationTime):
-                    // Quick Look needs a real file, so extract the exact persisted timestamp.
-                    state.selectedScreenshotIDs = [record.id]
-                    let extractor = videoFrameExtractor
-                    return .run { send in
-                        do {
-                            let image = try await extractor.temporaryImageFileAtTime(video, presentationTime)
-                            await send(.previewReady(frameID: record.id, image: image))
-                        } catch {
-                            await send(.loadingFailed(error.localizedDescription))
-                        }
-                    }
-                    .cancellable(id: CancelID.preview, cancelInFlight: true)
-                }
+                return showPreview(record, state: &state)
+
+            case let .quickLookMoved(step):
+                return movePreview(step, state: &state)
+
+            case .quickLookDismissed:
+                state.preview = nil
+                return .none
+
+            case let .previewReady(frameID, image):
+                guard state.preview?.frameID == frameID else { return .none }
+                state.preview?.item = .extracted(image)
+                return .none
+
+            case let .previewFailed(frameID, message):
+                guard state.preview?.frameID == frameID else { return .none }
+                state.preview = nil
+                state.errorMessage = message
+                return .none
 
             case let .revealScreenshotInFinder(record):
                 let fileReveal = fileReveal
@@ -250,6 +242,7 @@ extension ViewerFeature {
             // Reserve the operation in this reduction: a second intent must see it before either effect runs.
             case .exportButtonTapped:
                 guard !state.isMediaBusy, let selection = state.exportSelection else { return .none }
+                state.preview = nil
                 return export.start(selection, suggestedName: state.exportSuggestedFileName, state: &state.export)
                     .map { .export($0) }
 
@@ -259,22 +252,15 @@ extension ViewerFeature {
 
             case let .storageRequested(request):
                 guard !state.isMediaBusy else { return .none }
-                if case let .deleteSession(session) = request {
-                    guard session.endedAt != nil else {
-                        state.errorMessage = String(localized: "Stop capture before deleting an active session.")
-                        return .none
-                    }
-                    state.isLoading = true
+                if case let .deleteSession(session) = request, session.endedAt == nil {
+                    state.errorMessage = String(localized: "Stop capture before deleting an active session.")
+                    return .none
                 }
-                if case .changeLocation(_, moveExisting: true) = request { state.quickLookURL = nil }
+                state.preview = nil
                 return storage.start(request, state: &state.storage).map { .storage($0) }
-
-            case .storage(.presented):
-                return loadApps()
 
             case let .storage(.delegate(.sessionDeleted(id))):
                 if state.selectedSessionID == id { state.clearSessionSelection() }
-                state.isLoading = false
                 return refresh(state)
 
             case .storage(.delegate(.capturesMoved)):
@@ -286,7 +272,6 @@ extension ViewerFeature {
 
             case let .storage(.delegate(.deletionFailed(message))):
                 state.errorMessage = message
-                state.isLoading = false
                 return refresh(state)
 
             case .storage(.delegate(.refresh)):
@@ -294,7 +279,6 @@ extension ViewerFeature {
 
             case let .storage(.delegate(.maintenanceFailed(message))), let .loadingFailed(message):
                 state.errorMessage = message
-                state.isLoading = false
                 return .none
 
             case .export, .storage:
@@ -304,6 +288,12 @@ extension ViewerFeature {
                 state.errorMessage = nil
                 return .none
             }
+        }
+        .onChange(of: \.isPreviewing) { wasOpen, _ in
+            Reduce { _, _ in wasOpen ? .cancel(id: CancelID.preview) : .none }
+        }
+        .onChange(of: \.isResolvingSelection) { wasResolving, _ in
+            Reduce { _, _ in wasResolving ? .cancel(id: CancelID.selection) : .none }
         }
     }
 }

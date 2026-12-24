@@ -50,7 +50,6 @@ final class ViewerFeatureDeletionTests: XCTestCase {
 
         await store.send(.storageRequested(.deleteSession(session))) {
             $0.storage.operation = .deletingSession
-            $0.isLoading = true
         }
         await store.receive(.storage(.sessionDeleted(session.id))) {
             $0.storage.operation = nil
@@ -59,7 +58,6 @@ final class ViewerFeatureDeletionTests: XCTestCase {
             $0.selectedSessionID = nil
             $0.windows = []
             $0.windowTimelineEntries = []
-            $0.isLoading = false
         }
 
         XCTAssertEqual(deletedFileSessions.value.map(\.0), [session.bundleIdentifier])
@@ -113,14 +111,11 @@ final class ViewerFeatureDeletionTests: XCTestCase {
 
         await store.send(.storageRequested(.deleteSession(deletedSession))) {
             $0.storage.operation = .deletingSession
-            $0.isLoading = true
         }
         await store.receive(.storage(.sessionDeleted(deletedSession.id))) {
             $0.storage.operation = nil
         }
-        await store.receive(.storage(.delegate(.sessionDeleted(deletedSession.id)))) {
-            $0.isLoading = false
-        }
+        await store.receive(.storage(.delegate(.sessionDeleted(deletedSession.id))))
         XCTAssertEqual(store.state.selectedSessionID, selectedSessionID)
 
         XCTAssertEqual(deletedFileSessions.value.map(\.0), [deletedSession.bundleIdentifier])

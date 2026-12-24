@@ -6,13 +6,15 @@ import TranslateKit
 struct ScreenshotGrid: View {
     let entries: [CaptureTimelineEntry]
     @Binding var selectedIDs: Set<UUID>
-    var itemSize: Double = 180
-    var jumpToLatestTrigger: Int = 0
-    var pagingEdge: VerticalEdge?
-    var isQuickLookOpen: Bool = false
-    var openQuickLook: (ScreenshotRecord) -> Void = { _ in }
-    var revealScreenshot: (ScreenshotRecord) -> Void = { _ in }
-    var loadMore: () -> Void = {}
+    let itemSize: Double
+    let jumpToLatestTrigger: Int
+    let pagingEdge: VerticalEdge?
+    let previewID: UUID?
+    let selectAll: () -> Void
+    let openQuickLook: (ScreenshotRecord) -> Void
+    let dismissQuickLook: () -> Void
+    let revealScreenshot: (ScreenshotRecord) -> Void
+    let loadMore: () -> Void
 
     private enum PageBoundary: Equatable {
         case edge(VerticalEdge)
@@ -20,27 +22,27 @@ struct ScreenshotGrid: View {
     }
 
     @State private var anchorID: UUID?
-    @State private var columnCount = 1
+    @State private var cursorID: UUID?
+    @State private var pendingMove: (offset: Int, extending: Bool)?
+    @State private var gridWidth: CGFloat = 0
+    private var effectiveSize: CGFloat { gridWidth > 0 ? min(gridWidth, itemSize) : itemSize }
+    private var columnCount: Int { max(1, Int((gridWidth + 14) / (effectiveSize + 14))) }
     @FocusState private var isFocused: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         let displayedEntries = displayedEntries
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: itemSize), spacing: 14)], spacing: 14) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: effectiveSize), spacing: 14)], spacing: 14) {
                     ForEach(displayedEntries) { entry in
                         cell(for: entry).id(entry.id)
                     }
                 }
-                .padding()
+                .padding(16)
                 .id(VerticalEdge.bottom)
-                .onGeometryChange(for: Int.self) { geometry in
-                    // Mirror the adaptive grid's column math so arrow keys can move a full
-                    // row at a time.
-                    let spacing = 14.0
-                    return max(1, Int((geometry.size.width + spacing) / (itemSize + spacing)))
-                } action: { columnCount = $0 }
             }
+            .onGeometryChange(for: CGFloat.self) { max(0, $0.size.width - 32) } action: { gridWidth = $0 }
             // Lazy cells appear before a jump has positioned the new page. Only the
             // viewport reaching the opposite edge should request another page.
             .onScrollGeometryChange(for: PageBoundary?.self) { geometry in
@@ -50,26 +52,18 @@ struct ScreenshotGrid: View {
                 if height <= viewport { return .fits(height: height) }
                 let offset = geometry.contentOffset.y + geometry.contentInsets.top
                 if offset <= 0 { return .edge(.top) }
-                if offset + viewport >= height - itemSize { return .edge(.bottom) }
+                if offset + viewport >= height - effectiveSize { return .edge(.bottom) }
                 return nil
             } action: { _, boundary in
                 guard let pagingEdge, let boundary else { return }
                 if case let .edge(edge) = boundary, edge != pagingEdge { return }
                 loadMore()
             }
-            .focusable()
+            .focusable(interactions: .edit)
             .focusEffectDisabled()
             .focused($isFocused)
-            // A session can open straight into a grid while the user is arrowing through the list.
-            .defaultFocus($isFocused, true)
-            .onKeyPress(.space) {
-                openQuickLookForSelection()
-                return .handled
-            }
-            .onKeyPress(.leftArrow) { moveSelection(by: -1, proxy: proxy) }
-            .onKeyPress(.rightArrow) { moveSelection(by: 1, proxy: proxy) }
-            .onKeyPress(.upArrow) { moveSelection(by: -columnCount, proxy: proxy) }
-            .onKeyPress(.downArrow) { moveSelection(by: columnCount, proxy: proxy) }
+            .libraryFocus(.screenshots, focused: isFocused) { isFocused = true }
+            .onKeyPress { handleKey($0, proxy: proxy) }
             .onChange(of: jumpToLatestTrigger) {
                 proxy.scrollTo(VerticalEdge.bottom, anchor: .bottom)
             }
@@ -79,12 +73,17 @@ struct ScreenshotGrid: View {
                     proxy.scrollTo(oldID, anchor: .top)
                 }
             }
-            .onChange(of: isQuickLookOpen) { _, isOpen in
-                // When the Quick Look panel closes it takes key focus with it, so the grid
-                // would need a click before Space worked again. Re-grab focus so Space
-                // reopens the preview immediately.
-                if !isOpen {
-                    DispatchQueue.main.async { isFocused = true }
+            .onChange(of: entries.count) {
+                guard let move = pendingMove else { return }
+                pendingMove = nil
+                moveCursor(by: move.offset, extending: move.extending, proxy: proxy)
+            }
+            .onChange(of: previewID) { _, id in
+                if let id {
+                    cursorID = id
+                    proxy.scrollTo(id)
+                } else if isEnabled {
+                    isFocused = true
                 }
             }
             .overlay {
@@ -119,6 +118,7 @@ struct ScreenshotGrid: View {
             ScreenshotCell(
                 record: record,
                 isSelected: selectedIDs.contains(record.id),
+                showsCursor: cursorID == record.id && (previewID != nil || (isFocused && selectedIDs.count > 1)),
                 onClick: { handleClick(record) },
                 onQuickLook: { openQuickLook(record) },
                 onReveal: { revealScreenshot(record) }
@@ -128,74 +128,115 @@ struct ScreenshotGrid: View {
         }
     }
 
-    private func openQuickLookForSelection() {
-        guard let id = selectedIDs.first ?? orderedScreenshots.first?.id,
-              let record = orderedScreenshots.first(where: { $0.id == id })
-        else { return }
-        openQuickLook(record)
+    private var cursorIndex: Int? {
+        if let cursorID, let index = entries.firstIndex(where: { $0.id == cursorID }) { return index }
+        if !selectedIDs.isEmpty, let selected = entries.firstIndex(where: { selectedIDs.contains($0.id) }) { return selected }
+        return nil
     }
 
-    /// Move the single selection by `offset` in the flat screenshot order, keeping the new
-    /// cell visible. Returns `.handled` so the arrow key doesn't also scroll the list.
-    private func moveSelection(by offset: Int, proxy: ScrollViewProxy) -> KeyPress.Result {
-        let ordered = orderedScreenshots
-        guard !ordered.isEmpty else { return .ignored }
-
-        let target: Int
-        if let current = ordered.firstIndex(where: { selectedIDs.contains($0.id) }) {
-            target = min(max(current + offset, 0), ordered.count - 1)
-        } else {
-            target = 0
+    private func handleKey(_ key: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard isEnabled else { return .ignored }
+        let modifiers = key.modifiers.intersection([.command, .control, .option, .shift])
+        let extending = modifiers.contains(.shift)
+        if modifiers == .command || modifiers == [.command, .shift], key.characters.lowercased() == "a" {
+            guard key.phase == .down else { return .handled }
+            if extending { clearSelection() } else { selectAll() }
+            return .handled
         }
-
-        let record = ordered[target]
-        selectedIDs = [record.id]
-        anchorID = record.id
-        proxy.scrollTo(record.id)
+        guard modifiers.isEmpty || modifiers == .shift else { return .ignored }
+        let offset: Int
+        switch key.key {
+        case .escape:
+            if previewID != nil { dismissQuickLook() } else { clearSelection() }
+            return .handled
+        case .space:
+            guard key.phase == .down else { return .handled }
+            if previewID != nil {
+                dismissQuickLook()
+            } else if let frame = entries.screenshot(from: cursorIndex ?? 0, offset: 0) {
+                openQuickLook(frame)
+            }
+            return .handled
+        case .leftArrow: offset = -1
+        case .rightArrow: offset = 1
+        case .upArrow: offset = -columnCount
+        case .downArrow: offset = columnCount
+        default: return .ignored
+        }
+        moveCursor(by: offset, extending: extending, proxy: proxy)
         return .handled
     }
 
+    private func clearSelection() {
+        pendingMove = nil
+        anchorID = nil
+        cursorID = nil
+        selectedIDs = []
+    }
+
+    private func moveCursor(by offset: Int, extending: Bool, proxy: ScrollViewProxy) {
+        let current = cursorIndex
+        let target = current.flatMap { entries.screenshot(from: $0, offset: offset) }
+        let edge: VerticalEdge = offset > 0 ? .bottom : .top
+        if current != nil, target == nil, pagingEdge == edge {
+            pendingMove = (offset, extending)
+            loadMore()
+            return
+        }
+        let fallback = current == nil || offset < 0 ? displayedEntries.first : displayedEntries.last
+        guard let frame = target ?? fallback?.screenshot else { return }
+        pendingMove = nil
+        if previewID != nil {
+            openQuickLook(frame)
+        } else if extending {
+            extendSelection(to: frame.id)
+        } else if selectedIDs.count < 2 {
+            selectedIDs = [frame.id]
+            anchorID = frame.id
+        }
+        cursorID = frame.id
+        proxy.scrollTo(frame.id)
+    }
+
+    private func extendSelection(to id: UUID) {
+        let anchor = anchorID ?? cursorID ?? id
+        if let range = entries.selection(from: anchor, through: id) {
+            selectedIDs = range
+            anchorID = anchor
+        } else {
+            selectedIDs = [id]
+            anchorID = id
+        }
+    }
+
     private func handleClick(_ record: ScreenshotRecord) {
+        guard isEnabled else { return }
         isFocused = true
+        pendingMove = nil
         let flags = NSEvent.modifierFlags
-        if flags.contains(.command) {
+        if flags.contains(.shift) {
+            extendSelection(to: record.id)
+        } else if flags.contains(.command) {
             if selectedIDs.contains(record.id) {
                 selectedIDs.remove(record.id)
             } else {
                 selectedIDs.insert(record.id)
-                anchorID = record.id
             }
-        } else if flags.contains(.shift), let anchor = anchorID,
-                  let start = entries.firstIndex(where: { $0.id == anchor }),
-                  let end = entries.firstIndex(where: { $0.id == record.id })
-        {
-            let bounds = min(start, end) ... max(start, end)
-            selectedIDs = Set(entries[bounds].compactMap { entry in
-                if case let .screenshot(frame) = entry { return frame.id }
-                return nil
-            })
+            anchorID = record.id
+        } else if previewID != nil {
+            openQuickLook(record)
         } else {
             selectedIDs = [record.id]
             anchorID = record.id
-            // While Quick Look is open, clicking another cell moves the preview to it,
-            // matching Finder.
-            if isQuickLookOpen {
-                openQuickLook(record)
-            }
         }
-    }
-
-    private var orderedScreenshots: [ScreenshotRecord] {
-        entries.compactMap { entry in
-            if case let .screenshot(record) = entry { return record }
-            return nil
-        }
+        cursorID = record.id
     }
 }
 
 private struct ScreenshotCell: View {
     let record: ScreenshotRecord
     let isSelected: Bool
+    let showsCursor: Bool
     let onClick: () -> Void
     let onQuickLook: () -> Void
     let onReveal: () -> Void
@@ -212,8 +253,19 @@ private struct ScreenshotCell: View {
                     .strokeBorder(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.separator),
                                   lineWidth: isSelected ? 3 : 1)
             }
+            .overlay {
+                if showsCursor {
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(Color.accentColor, lineWidth: 1.5)
+                        .padding(-3)
+                }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 10))
             .onTapGesture(perform: onClick)
+            .accessibilityElement(children: .combine)
+            .accessibilityAction(.default, onClick)
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(named: Text("Quick Look"), onQuickLook)
             .contextMenu {
                 Button {
                     onQuickLook()

@@ -1,0 +1,168 @@
+import ComposableArchitecture
+@testable import ElapseRecorder
+import Foundation
+import XCTest
+
+@MainActor
+final class ViewerFeatureScreenshotTests: XCTestCase {
+    private let session = UUID()
+    private let window = UUID()
+
+    private func frame(_ index: Int, video: URL? = nil) -> ScreenshotRecord {
+        ScreenshotRecord(id: UUID(), windowID: window, sessionID: session, capturedAt: Date(timeIntervalSince1970: Double(index)),
+                         fileURL: URL(filePath: "/tmp/\(index).heic"), fileSizeBytes: 15,
+                         videoURL: video, videoPTSValue: Int64(index * 1001), videoPTSTimescale: 30000)
+    }
+
+    private func gallery(_ records: [ScreenshotRecord]) -> ViewerFeature.State {
+        var state = ViewerFeature.State()
+        state.selectedSessionID = session
+        state.frameQuery = FrameQuery(scope: .session(id: session))
+        state.cadenceSelection = state.frameQuery.map(FrameSelection.query)
+        state.apply(.init(frames: records, nextCursor: nil, totalCount: records.count, averageInterval: 1), at: .first)
+        return state
+    }
+
+    func testPreviewWalksPastGapsAcrossStorageFormatsWithoutChangingExplicitExport() async {
+        let video = URL(filePath: "/tmp/preview.mov")
+        let first = frame(1)
+        let second = frame(2, video: video)
+        let third = frame(3, video: video)
+        let last = frame(4)
+        let selected = [first.id, last.id]
+        var state = gallery([first, second, third, last])
+        let gap = CaptureUnavailableRecord(id: UUID(), sessionID: session, startedAt: first.capturedAt,
+                                           endedAt: second.capturedAt, reason: .windowMinimized)
+        state.windowTimelineEntries.insert(.unavailable(gap), at: 1)
+        state.selectedScreenshotIDs = Set(selected)
+        state.cadenceSelection = .ids(selected)
+        state.averageScreenshotInterval = 3
+        XCTAssertEqual(state.galleryEntries.selection(from: second.id, through: first.id), [second.id, first.id])
+        let images = [QuickLookImage(), QuickLookImage()]
+        let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {
+            $0.videoFrameExtractorClient.temporaryImageFileAtTime = { asset, time in
+                XCTAssertEqual(asset, video)
+                XCTAssertEqual(time.timescale, 30000)
+                XCTAssertTrue([2002, 3003].contains(time.value))
+                return time.value == 2002 ? images[0] : images[1]
+            }
+        }
+        await store.send(.quickLookRequested(first)) { $0.preview = .init(frameID: first.id, item: .file(first.fileURL)) }
+        await store.send(.quickLookMoved(.previous))
+        await store.send(.quickLookMoved(.next)) { $0.preview?.frameID = second.id }
+        await store.receive(.previewReady(frameID: second.id, image: images[0])) { $0.preview?.item = .extracted(images[0]) }
+        await store.send(.quickLookMoved(.next)) { $0.preview?.frameID = third.id }
+        await store.receive(.previewReady(frameID: third.id, image: images[1])) { $0.preview?.item = .extracted(images[1]) }
+        await store.send(.quickLookMoved(.next)) { $0.preview = .init(frameID: last.id, item: .file(last.fileURL)) }
+        await store.send(.previewReady(frameID: second.id, image: images[0]))
+        await store.send(.previewFailed(frameID: third.id, message: "Late decode failure"))
+        await store.send(.quickLookMoved(.next))
+        await store.send(.quickLookDismissed) { $0.preview = nil }
+        XCTAssertEqual(store.state.exportSelection, .ids(selected))
+        XCTAssertEqual(store.state.averageScreenshotInterval, 3)
+        XCTAssertEqual(store.state.selectedScreenshotIDs, Set(selected))
+    }
+
+    func testPreviewLoadsNextAndPreviousPagesWithoutSelectingAnotherFrame() async {
+        let first = frame(1)
+        let second = frame(2)
+        for step in [FrameStep.previous, .next] {
+            let from = step == .previous ? second : first
+            let destination = step == .previous ? first : second
+            var state = gallery([from])
+            state.selectedScreenshotIDs = [from.id]
+            let cursor = FrameCursor(frame: from)
+            let position: FramePagePosition = step == .previous ? .before(cursor) : .after(cursor)
+            state.nextFramePage = position
+            state.frameTotalCount = 2
+            let page = FramePage(frames: [destination], nextCursor: nil)
+            let query = FrameQuery(scope: .session(id: session))
+            let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {
+                $0.persistenceClient.framePage = { requested, boundary, _ in
+                    XCTAssertEqual(requested, query)
+                    XCTAssertEqual(boundary, position)
+                    return page
+                }
+            }
+            await store.send(.quickLookRequested(from)) { $0.preview = .init(frameID: from.id, item: .file(from.fileURL)) }
+            await store.send(.quickLookMoved(step)) {
+                $0.isLoadingFrames = true
+                $0.preview?.waitingForPage = step
+            }
+            await store.receive(.framePageLoaded(query: query, page: page, position: position)) {
+                $0.windowTimelineEntries = [.screenshot(first), .screenshot(second)]
+                $0.isLoadingFrames = false
+                $0.nextFramePage = nil
+                $0.preview = .init(frameID: destination.id, item: .file(destination.fileURL))
+            }
+            await store.send(.quickLookDismissed) { $0.preview = nil }
+            XCTAssertEqual(store.state.selectedScreenshotIDs, [from.id])
+            XCTAssertEqual(store.state.exportSelection, .query(query))
+        }
+    }
+
+    func testSelectAllFreezesUnloadedIDsAndKeepsHiddenRowsWhenToggling() async {
+        let first = frame(1)
+        let second = frame(2)
+        let last = frame(3)
+        let all = [first.id, second.id, last.id]
+        var state = gallery([last])
+        state.frameTotalCount = 3
+        state.nextFramePage = .before(FrameCursor(frame: last))
+        let query = FrameQuery(scope: .session(id: session))
+        let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {
+            $0.persistenceClient.frameIDs = { requested in
+                XCTAssertEqual(query, requested)
+                return all
+            }
+            $0.persistenceClient.framesByID = { ids in
+                XCTAssertEqual(ids, [first.id, second.id])
+                return [first, second]
+            }
+        }
+        await store.send(.selectAllScreenshots) { $0.isResolvingSelection = true }
+        XCTAssertNil(store.state.exportSelection)
+        await store.receive(.selectionResolved(query, all)) {
+            $0.isResolvingSelection = false
+            $0.selectedScreenshotIDs = Set(all)
+            $0.cadenceSelection = .ids(all)
+        }
+        let remaining = [first.id, second.id]
+        await store.send(.screenshotSelectionChanged(Set(remaining))) {
+            $0.selectedScreenshotIDs = Set(remaining)
+            $0.cadenceSelection = .ids(remaining)
+            $0.averageScreenshotInterval = nil
+        }
+        await store.receive(.cadenceLoaded(selection: .ids(remaining), average: 1)) { $0.averageScreenshotInterval = 1 }
+        XCTAssertEqual(store.state.exportSelection, .ids(remaining))
+        await store.send(.screenshotSelectionChanged([])) {
+            $0.selectedScreenshotIDs = []
+            $0.cadenceSelection = .query(query)
+        }
+        XCTAssertEqual(store.state.exportSelection, .query(query))
+    }
+
+    func testTimelineAndGalleryCannotEndEachOthersLoadingState() async {
+        let id = session
+        let windowID = window
+        var state = gallery([])
+        state.isLoadingTimeline = true
+        state.isLoadingFrames = true
+        let store = TestStore(initialState: state) { ViewerFeature() }
+        let query = FrameQuery(scope: .session(id: id))
+        await store.send(.appsLoaded([]))
+        await store.send(.windowsLoaded(sessionID: id, windows: []))
+        await store.send(.timelineFailed(sessionID: UUID(), message: "Out of date"))
+        await store.send(.timelineFailed(sessionID: id, message: "Unreadable timeline")) {
+            $0.isLoadingTimeline = false
+            $0.errorMessage = "Unreadable timeline"
+        }
+        XCTAssertTrue(store.state.isLoadingFrames)
+        let stale = FrameQuery(scope: .window(sessionID: id, windowID: windowID))
+        await store.send(.framePageFailed(query: stale, message: "Out of date"))
+        await store.send(.framePageFailed(query: query, message: "Missing frame")) {
+            $0.isLoadingFrames = false
+            $0.errorMessage = "Missing frame"
+        }
+    }
+}

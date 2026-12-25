@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// Both hosting controllers belong to the same library window, even when the inspector is hidden.
 @Observable
 final class LibraryPresentation {
     enum Dialog { case storage, whitelist }
-    enum Column { case apps, sessions, timeline, screenshots }
+    enum Column { case apps, sessions, screenshots }
 
     @ObservationIgnored var focusedColumn: Column? {
         didSet {
@@ -14,12 +13,11 @@ final class LibraryPresentation {
 
     private(set) var focusRequest: Column?
 
-    /// AppKit cannot infer a shared key loop between the separate SwiftUI hosting views.
-    func moveFocus(backwards: Bool, among columns: [Column]) -> Bool {
-        guard columns.count > 1 else { return false }
-        let current = focusedColumn.flatMap(columns.firstIndex)
-        let index = current ?? (backwards ? 0 : -1)
-        focusRequest = columns[(index + (backwards ? columns.count - 1 : 1)) % columns.count]
+    /// Tab and Shift-Tab cycle between the sidebar and the one visible list.
+    func moveFocus(in viewer: ViewerFeature.State) -> Bool {
+        let gallery = viewer.frameQuery != nil
+        guard gallery ? !viewer.galleryEntries.isEmpty : !viewer.sessions.isEmpty else { return false }
+        focusRequest = focusedColumn == .apps ? (gallery ? .screenshots : .sessions) : .apps
         return true
     }
 
@@ -55,7 +53,10 @@ private struct ColumnFocus: ViewModifier {
                     presentation?.focusedColumn = nil
                 }
             }
-            .onChange(of: presentation?.focusRequest) { _, target in
+            .onDisappear {
+                if presentation?.focusedColumn == column { presentation?.focusedColumn = nil }
+            }
+            .onChange(of: presentation?.focusRequest, initial: true) { _, target in
                 if target == column { request() }
             }
     }

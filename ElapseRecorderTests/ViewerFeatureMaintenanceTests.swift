@@ -210,8 +210,7 @@ final class ViewerFeatureMaintenanceTests: XCTestCase {
         var initial = ViewerFeature.State()
         initial.storage.operation = .retention
         initial.selectedBundleIdentifier = "editor"
-        initial.selectedSessionID = UUID()
-        initial.selectedWindowID = UUID()
+        initial.frameQuery = FrameQuery(scope: .window(sessionID: UUID(), windowID: UUID()))
         let store = TestStore(initialState: initial) { ViewerFeature() } withDependencies: {
             $0.persistenceClient.apps = { [] }
             $0.persistenceClient.sessions = { _ in [] }

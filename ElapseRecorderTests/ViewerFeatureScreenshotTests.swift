@@ -16,7 +16,6 @@ final class ViewerFeatureScreenshotTests: XCTestCase {
 
     private func gallery(_ records: [ScreenshotRecord]) -> ViewerFeature.State {
         var state = ViewerFeature.State()
-        state.selectedSessionID = session
         state.frameQuery = FrameQuery(scope: .session(id: session))
         state.cadenceSelection = state.frameQuery.map(FrameSelection.query)
         state.apply(.init(frames: records, nextCursor: nil, totalCount: records.count, averageInterval: 1), at: .first)
@@ -33,7 +32,7 @@ final class ViewerFeatureScreenshotTests: XCTestCase {
         var state = gallery([first, second, third, last])
         let gap = CaptureUnavailableRecord(id: UUID(), sessionID: session, startedAt: first.capturedAt,
                                            endedAt: second.capturedAt, reason: .windowMinimized)
-        state.windowTimelineEntries.insert(.unavailable(gap), at: 1)
+        state.galleryEntries.insert(.unavailable(gap), at: 1)
         state.selectedScreenshotIDs = Set(selected)
         state.cadenceSelection = .ids(selected)
         state.averageScreenshotInterval = 3
@@ -90,7 +89,7 @@ final class ViewerFeatureScreenshotTests: XCTestCase {
                 $0.preview?.waitingForPage = step
             }
             await store.receive(.framePageLoaded(query: query, page: page, position: position)) {
-                $0.windowTimelineEntries = [.screenshot(first), .screenshot(second)]
+                $0.galleryEntries = [.screenshot(first), .screenshot(second)]
                 $0.isLoadingFrames = false
                 $0.nextFramePage = nil
                 $0.preview = .init(frameID: destination.id, item: .file(destination.fileURL))
@@ -146,7 +145,7 @@ final class ViewerFeatureScreenshotTests: XCTestCase {
         let id = session
         let windowID = window
         var state = gallery([])
-        state.isLoadingTimeline = true
+        state.isShowingTimeline = true
         state.isLoadingFrames = true
         let store = TestStore(initialState: state) { ViewerFeature() }
         let query = FrameQuery(scope: .session(id: id))
@@ -154,7 +153,7 @@ final class ViewerFeatureScreenshotTests: XCTestCase {
         await store.send(.windowsLoaded(sessionID: id, windows: []))
         await store.send(.timelineFailed(sessionID: UUID(), message: "Out of date"))
         await store.send(.timelineFailed(sessionID: id, message: "Unreadable timeline")) {
-            $0.isLoadingTimeline = false
+            $0.isShowingTimeline = false
             $0.errorMessage = "Unreadable timeline"
         }
         XCTAssertTrue(store.state.isLoadingFrames)

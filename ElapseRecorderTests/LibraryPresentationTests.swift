@@ -19,42 +19,42 @@ final class LibraryPresentationTests: XCTestCase {
         XCTAssertFalse(presentation.isShowingDialog)
     }
 
-    func testColumnNavigationSkipsHiddenAndUnavailableListsInBothDirections() {
+    func testFocusFollowsTheVisiblePageWithoutFocusingTheListBehindIt() {
+        var viewer = ViewerFeature.State()
         let presentation = LibraryPresentation()
-        let gallery: [LibraryPresentation.Column] = [.apps, .sessions, .screenshots]
+        let session = CaptureSessionSummary(id: UUID(), bundleIdentifier: "paint", displayName: "Paint", startedAt: .distantPast,
+                                            endedAt: nil, windowCount: 1, screenshotCount: 1)
+        viewer.sessions = [session]
+        presentation.focusedColumn = .apps
+        XCTAssertTrue(presentation.moveFocus(in: viewer))
+        XCTAssertEqual(presentation.focusRequest, .sessions)
         presentation.focusedColumn = .sessions
-        XCTAssertTrue(presentation.moveFocus(backwards: false, among: gallery))
-        XCTAssertEqual(presentation.focusRequest, .screenshots)
-        presentation.focusedColumn = .screenshots
-        XCTAssertTrue(presentation.moveFocus(backwards: false, among: gallery))
+        XCTAssertTrue(presentation.moveFocus(in: viewer))
         XCTAssertEqual(presentation.focusRequest, .apps)
         presentation.focusedColumn = .apps
-        XCTAssertTrue(presentation.moveFocus(backwards: true, among: [.apps, .sessions]))
-        XCTAssertEqual(presentation.focusRequest, .sessions)
-        XCTAssertFalse(presentation.moveFocus(backwards: false, among: [.apps]))
+
+        viewer.frameQuery = FrameQuery(scope: .session(id: session.id))
+        XCTAssertFalse(presentation.moveFocus(in: viewer))
+        XCTAssertNil(presentation.focusRequest)
+        let frame = ScreenshotRecord(
+            id: UUID(), windowID: UUID(), sessionID: session.id, capturedAt: .distantPast,
+            fileURL: URL(filePath: "/tmp/preview.png"), fileSizeBytes: 1
+        )
+        viewer.galleryEntries = [.screenshot(frame)]
+        XCTAssertTrue(presentation.moveFocus(in: viewer))
+        XCTAssertEqual(presentation.focusRequest, .screenshots)
+        presentation.focusedColumn = .screenshots
+        XCTAssertTrue(presentation.moveFocus(in: viewer))
+        XCTAssertEqual(presentation.focusRequest, .apps)
     }
 
-    func testRestoringFromALargerMonitorLeavesBothWorkspaceColumnsUsable() {
-        let available = CGSize(width: 1080, height: 605)
-        let size = LibraryLayout.constrainedContentSize(
-            CGSize(width: 1930, height: 850), minimum: LibraryLayout.expandedMinimumSize, available: available
-        )
-        XCTAssertEqual(size, available)
-        let details = LibraryLayout.constrainedDetailWidth(1100, availableContentWidth: size.width)
-        XCTAssertGreaterThanOrEqual(size.width - details - 1, LibraryLayout.compactMinimumSize.width)
-        XCTAssertGreaterThanOrEqual(details - LibraryLayout.timelineMinimumWidth - 1, LibraryLayout.galleryMinimumWidth)
-        XCTAssertLessThanOrEqual(LibraryLayout.expandedMinimumSize.width, 1080)
-    }
-
-    func testInvalidSizesDoNotMakeWindowOrTimelineUnreachable() {
-        let minimum = LibraryLayout.compactMinimumSize
-        let available = CGSize(width: 1280, height: 720)
-        let size = LibraryLayout.constrainedContentSize(
-            CGSize(width: CGFloat.nan, height: -5), minimum: minimum, available: available
-        )
-        XCTAssertEqual(size, minimum)
-        XCTAssertEqual(LibraryLayout.constrainedTimelineWidth(.infinity), LibraryLayout.timelineDefaultWidth)
-        XCTAssertEqual(LibraryLayout.constrainedTimelineWidth(80), LibraryLayout.timelineMinimumWidth)
-        XCTAssertEqual(LibraryLayout.constrainedTimelineWidth(1500), LibraryLayout.timelineMaximumWidth)
+    func testRestoringOnAnotherScreenKeepsTheWholeWindowReachable() {
+        let screen = CGRect(x: -1080, y: 45, width: 1080, height: 605)
+        let oversized = CGRect(x: 800, y: 50, width: 1930, height: 850)
+        XCTAssertEqual(LibraryLayout.fittedFrame(oversized, in: screen), screen)
+        let saved = CGRect(x: -860, y: 55, width: 740, height: 540)
+        XCTAssertEqual(LibraryLayout.fittedFrame(saved, in: screen), saved)
+        let smallScreen = CGRect(x: 300, y: 30, width: 510, height: 420)
+        XCTAssertEqual(LibraryLayout.fittedFrame(saved, in: smallScreen), smallScreen)
     }
 }

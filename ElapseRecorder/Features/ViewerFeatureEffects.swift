@@ -9,7 +9,7 @@ extension ViewerFeature {
             // Retention or bulk deletion may have just removed the selected session. Reload
             // its children only after the session list confirms that it still exists.
             effects.append(loadSessions(bundleIdentifier: bundleIdentifier, refreshing: state.selectedSessionID))
-            if state.isShowingFlatGallery, let query = state.frameQuery {
+            if let query = state.frameQuery, case .app = query.scope {
                 effects.append(loadFramePage(query: query, position: .first))
             }
         }
@@ -17,26 +17,22 @@ extension ViewerFeature {
         return .merge(effects)
     }
 
-    func selectSession(
-        _ sessionID: UUID?,
-        state: inout State
-    ) -> Effect<Action> {
+    func selectGallery(_ selection: State.SessionListSelection?, state: inout State) -> Effect<Action> {
+        guard selection != state.sessionListSelection, state.export.phase == nil else { return .none }
         state.clearSessionSelection()
-        state.selectedSessionID = sessionID
-        state.isLoadingTimeline = sessionID != nil
-
-        guard let sessionID else { return .none }
-        return .merge(
-            loadWindows(sessionID: sessionID),
-            loadTimelineGraph(sessionID: sessionID)
-        )
-    }
-
-    func selectFlatGallery(state: inout State) -> Effect<Action> {
-        guard let bundleIdentifier = state.selectedBundleIdentifier else { return .none }
-        state.clearSessionSelection()
-        state.isShowingFlatGallery = true
-        return beginFrameQuery(.init(scope: .app(bundleIdentifier: bundleIdentifier)), state: &state)
+        switch selection {
+        case .flat:
+            guard let app = state.selectedBundleIdentifier else { return .none }
+            return beginFrameQuery(.init(scope: .app(bundleIdentifier: app)), state: &state)
+        case let .session(id):
+            // The first page does not depend on the window list or title history.
+            return .merge(
+                beginFrameQuery(.init(scope: .session(id: id)), state: &state),
+                loadWindows(sessionID: id)
+            )
+        case nil:
+            return .none
+        }
     }
 
     func selectWindow(
@@ -45,9 +41,8 @@ extension ViewerFeature {
         state: inout State
     ) -> Effect<Action> {
         guard let sessionID = state.selectedSessionID else { return .none }
-        state.selectedWindowID = windowID
         state.selectedSegment = segment
-        state.windowTimelineEntries = []
+        state.galleryEntries = []
         state.clearScreenshotSelection()
         let scope = windowID.map { FrameQuery.Scope.window(sessionID: sessionID, windowID: $0) }
             ?? .session(id: sessionID)

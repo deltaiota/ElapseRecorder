@@ -1,82 +1,100 @@
 import ComposableArchitecture
 import Defaults
 import Luminare
-import QuickLook
 import SFSafeSymbols
 import SwiftUI
 
 struct DetailPaneView: View {
     @Bindable var store: StoreOf<ViewerFeature>
-    let presentation: LibraryPresentation
+    let onRefresh: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Default(.screenshotGridItemSize) private var gridItemSize
 
     var body: some View {
-        workspace
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .libraryBackgroundBlocked(presentation.isShowingDialog || store.export.phase != nil)
-            .overlay {
-                if store.export.phase == .preparing {
-                    ExportPreparationView { store.send(.export(.cancelButtonTapped)) }
-                }
-            }
-            .quickLookPreview(Binding(
-                get: { store.preview?.item?.url },
-                set: { if $0 == nil { store.send(.quickLookDismissed) } }
-            ))
-            .luminareModal(isPresented: .constant(store.export.status != nil)) {
-                if let status = store.export.status {
-                    ExportProgressSheet(
-                        status: status,
-                        onCancel: { store.send(.export(.cancelButtonTapped)) }
-                    )
-                }
-            }
-    }
-
-    @ViewBuilder private var workspace: some View {
-        let screenshots = LuminarePane {
+        LuminarePane {
             gallery
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } header: {
-            galleryHeader
-        }
-        .environment(presentation)
+            HStack(spacing: 8) {
+                Button("Back to Sessions", systemSymbol: .chevronBackward, action: goBack)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.luminareToolbar)
+                    .keyboardShortcut("[", modifiers: .command)
+                    .help("Back to Sessions")
 
-        if store.isShowingFlatGallery {
-            screenshots.focusSection()
-        } else {
-            LibraryDetailSplit {
-                TimelineColumn(store: store)
-                    .environment(presentation)
-            } gallery: {
-                screenshots
+                galleryTitle
+                    .font(.title2.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(minWidth: 56, maxWidth: .infinity, alignment: .leading)
+                if store.selectedSessionID != nil {
+                    HStack(spacing: 8) {
+                        LuminareToolbarButtonGroup {
+                            LibraryRefreshButton(action: onRefresh)
+                            timelineButton
+                        }
+                        if !store.windows.isEmpty { windowPicker }
+                    }
+                    // Cap long window titles without reserving an empty slot next to a short picker.
+                    .frame(minWidth: 200, maxWidth: 290, alignment: .trailing)
+                } else {
+                    LibraryRefreshButton(action: onRefresh)
+                        .buttonStyle(.luminareToolbar)
+                }
             }
+            .padding(.trailing, 4) // The pane provides the other 8pt of the gallery's 12pt inset.
+        }
+        .onExitCommand {
+            guard !store.isPreviewing, !store.isShowingTimeline, store.selectedScreenshotIDs.isEmpty else { return }
+            goBack()
         }
     }
 
-    private var galleryHeader: some View {
-        HStack(spacing: 10) {
-            Group {
-                if store.isShowingFlatGallery {
-                    Text("All Screenshots")
-                } else if let segment = store.selectedSegment {
-                    Text(segment.displayTitle)
-                        .help(Text(verbatim: "\(segment.displayTitle)\n\(segment.startedAt.formatted()) – \(segment.endedAt.formatted())"))
+    private func goBack() {
+        store.send(.sessionListSelectionChanged(nil))
+    }
+
+    @ViewBuilder private var galleryTitle: some View {
+        if store.sessionListSelection == .flat {
+            Text("All Screenshots")
+        } else if let segment = store.selectedSegment {
+            Text(segment.displayTitle)
+                .help(Text(verbatim: "\(segment.displayTitle)\n\(segment.startedAt.formatted()) – \(segment.endedAt.formatted())"))
+        } else if let date = store.selectedSession?.startedAt {
+            let fullDate = Text(date, format: .dateTime.year().month().day().hour().minute())
+            ViewThatFits(in: .horizontal) {
+                fullDate.fixedSize()
+                Text(date, format: .dateTime.month().day().hour().minute()).fixedSize()
+                Text(date, format: .dateTime.hour().minute())
+            }
+            .help(fullDate)
+            .accessibilityLabel(fullDate)
+        } else {
+            Text("Screenshots")
+        }
+    }
+
+    private var timelineButton: some View {
+        let timeline = store.sessionTimeline
+        return Button("Timeline", systemSymbol: .timelineSelection) {
+            store.send(.timelinePresentationChanged(true))
+        }
+        .labelStyle(.iconOnly)
+        .help("Timeline")
+        .luminarePopover(
+            isPresented: $store.isShowingTimeline.sending(\.timelinePresentationChanged),
+            shouldAnimate: !reduceMotion
+        ) {
+            LuminareView {
+                if let timeline {
+                    TimelineGraphView(timeline: timeline, store: store)
                 } else {
-                    Text("Screenshots")
+                    LibraryProgress(label: "Loading timeline…")
+                        .frame(height: 96)
                 }
             }
-            .font(.title2.weight(.semibold))
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .contentTransition(reduceMotion ? .identity : .opacity)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: store.selectedSegment?.id)
-            .frame(minWidth: 64, alignment: .leading)
-            Spacer(minLength: 0)
-            if store.windowPickerSelection != nil, !store.windows.isEmpty { windowPicker }
+            .frame(width: 360)
         }
-        .padding(.trailing, 4) // LuminarePane supplies the other 8pt of the gallery's 12pt inset.
     }
 
     private var windowPicker: some View {
@@ -105,7 +123,6 @@ struct DetailPaneView: View {
             }
         }
         .luminareCompactPickerStyle(.menu)
-        .frame(minWidth: 112, maxWidth: 210, alignment: .trailing)
         .contentTransition(reduceMotion ? .identity : .opacity)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: store.selectedWindowID)
         .accessibilityLabel("Window")
@@ -130,12 +147,6 @@ struct DetailPaneView: View {
                     bottomBar(exportDisabled: exportDisabled)
                 }
             }
-        } else if store.isLoadingTimeline {
-            Color.clear
-        } else if store.sessionTimeline?.lanes.isEmpty == false {
-            ContentUnavailableView("Choose a Window", systemSymbol: .macwindow)
-        } else {
-            ContentUnavailableView("No screenshots", systemSymbol: .photo)
         }
     }
 
@@ -177,39 +188,28 @@ struct DetailPaneView: View {
     }
 }
 
+private struct LibraryProgress: View {
+    let label: LocalizedStringKey
+    @State private var visible = false
+
+    var body: some View {
+        ProgressView()
+            .controlSize(.small)
+            .accessibilityLabel(label)
+            .opacity(visible ? 1 : 0)
+            .task {
+                try? await Task.sleep(for: .milliseconds(150))
+                if !Task.isCancelled { visible = true }
+            }
+    }
+}
+
 #Preview {
-    DetailPaneView(
-        store: Store(
-            initialState: {
-                var state = ViewerFeature.State()
-                state.selectedBundleIdentifier = "com.apple.TextEdit"
-                state.selectedSessionID = UUID()
-                state.sessionTimeline = SessionTimeline(
-                    sessionID: state.selectedSessionID!,
-                    startedAt: Date(timeIntervalSince1970: 0),
-                    endedAt: Date(timeIntervalSince1970: 480),
-                    lanes: [
-                        WindowLane(
-                            windowID: UUID(),
-                            displayNumber: 1,
-                            systemWindowID: 1,
-                            bornAt: Date(timeIntervalSince1970: 0),
-                            diedAt: Date(timeIntervalSince1970: 480),
-                            segments: [
-                                WindowTitleSegment(id: UUID(), title: "Untitled", startedAt: Date(timeIntervalSince1970: 0), endedAt: Date(timeIntervalSince1970: 200), screenshotCount: 4),
-                                WindowTitleSegment(id: UUID(), title: "Notes.txt", startedAt: Date(timeIntervalSince1970: 200), endedAt: Date(timeIntervalSince1970: 480), screenshotCount: 9),
-                            ],
-                            screenshotCount: 13
-                        ),
-                    ],
-                    unavailableSpans: []
-                )
-                return state
-            }()
-        ) {
-            ViewerFeature()
-        },
-        presentation: LibraryPresentation()
-    )
-    .frame(width: 720, height: 600)
+    var state = ViewerFeature.State()
+    state.selectedBundleIdentifier = "com.apple.TextEdit"
+    state.frameQuery = FrameQuery(scope: .app(bundleIdentifier: "com.apple.TextEdit"))
+    return LuminareView {
+        DetailPaneView(store: .init(initialState: state) { ViewerFeature() }, onRefresh: {})
+    }
+    .frame(width: 630, height: 660)
 }

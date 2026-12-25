@@ -10,7 +10,6 @@ private func laneColor(_ index: Int) -> Color {
     timelinePalette[index % timelinePalette.count]
 }
 
-/// The timeline stays mounted when a scope opens in the adjacent screenshot pane.
 struct TimelineGraphView: View {
     private let events: [TimelineEvent]
     private let tracks: [TimelineEvent.Track]
@@ -31,22 +30,19 @@ struct TimelineGraphView: View {
             )
         } else {
             let selected = selectedRow
-            GeometryReader { viewport in
-                LuminareSection {
-                    LibraryList(items: events, selection: selected, onSelect: select) { event in
-                        event.windowID != nil
-                    } row: { event in
-                        TimelineEventRow(event: event, tracks: tracks, isSelected: event.id == selected) { id in
-                            store.send(.windowPickerSelectionChanged(.window(id: id)))
-                        }
+            LuminareSection {
+                LibraryList(items: events, selection: selected, onSelect: select) { event in
+                    event.windowID != nil
+                } row: { event in
+                    TimelineEventRow(event: event, tracks: tracks, isSelected: event.id == selected) { id in
+                        store.send(.windowPickerSelectionChanged(.window(id: id)))
                     }
-                    .focused($isFocused)
-                    .libraryFocus(.timeline, focused: isFocused) { isFocused = true }
                 }
-                // Fit short timelines to their rows. Long ones scroll inside the section's border.
-                .luminareListFixedHeight(until: max(0, viewport.size.height - 2))
+                .focused($isFocused)
+                .onAppear { isFocused = true }
             }
-            .padding(16)
+            .luminareListFixedHeight(until: 360)
+            .padding(12)
         }
     }
 
@@ -60,8 +56,7 @@ struct TimelineGraphView: View {
         switch event?.kind {
         case let .segment(id, _, segment): store.send(.windowSegmentSelected(windowID: id, segment: segment))
         case let .window(id, _, _, _, _): store.send(.windowPickerSelectionChanged(.window(id: id)))
-        case .gap, .sessionEnd: break
-        case nil: store.send(.windowPickerSelectionChanged(nil))
+        case .gap, .sessionEnd, nil: break
         }
     }
 }

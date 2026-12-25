@@ -32,7 +32,7 @@ final class ViewerFeatureDeletionTests: XCTestCase {
         ]
         state.sessions = [session]
         state.selectedBundleIdentifier = session.bundleIdentifier
-        state.selectedSessionID = session.id
+        state.frameQuery = FrameQuery(scope: .session(id: session.id))
 
         let store = TestStore(initialState: state) {
             ViewerFeature()
@@ -55,9 +55,7 @@ final class ViewerFeatureDeletionTests: XCTestCase {
             $0.storage.operation = nil
         }
         await store.receive(.storage(.delegate(.sessionDeleted(session.id)))) {
-            $0.selectedSessionID = nil
-            $0.windows = []
-            $0.windowTimelineEntries = []
+            $0.frameQuery = nil
         }
 
         XCTAssertEqual(deletedFileSessions.value.map(\.0), [session.bundleIdentifier])
@@ -93,7 +91,7 @@ final class ViewerFeatureDeletionTests: XCTestCase {
         var state = ViewerFeature.State()
         state.sessions = [selectedSession, deletedSession]
         state.selectedBundleIdentifier = selectedSession.bundleIdentifier
-        state.selectedSessionID = selectedSession.id
+        state.frameQuery = FrameQuery(scope: .session(id: selectedSession.id))
 
         let store = TestStore(initialState: state) {
             ViewerFeature()
@@ -129,7 +127,7 @@ final class ViewerFeatureDeletionTests: XCTestCase {
                                             endedAt: .now, windowCount: 1, screenshotCount: 2)
         var state = ViewerFeature.State()
         state.sessions = [session]
-        state.selectedSessionID = session.id
+        state.frameQuery = FrameQuery(scope: .session(id: session.id))
         state.export.phase = .preparing
         let exporting = TestStore(initialState: state) { ViewerFeature() }
         await exporting.send(.storageRequested(.deleteSession(session)))
@@ -154,7 +152,7 @@ final class ViewerFeatureDeletionTests: XCTestCase {
         var state = ViewerFeature.State()
         state.sessions = [session]
         state.selectedBundleIdentifier = session.bundleIdentifier
-        state.selectedSessionID = session.id
+        state.frameQuery = FrameQuery(scope: .session(id: session.id))
 
         let store = TestStore(initialState: state) {
             ViewerFeature()

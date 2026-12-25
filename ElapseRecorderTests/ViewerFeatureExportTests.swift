@@ -20,7 +20,6 @@ final class ViewerFeatureExportTests: XCTestCase {
         }
         let frozen = FrameQuery(scope: query.scope, through: records.last.map(FrameCursor.init(frame:)))
         var state = ViewerFeature.State()
-        state.selectedSessionID = sessionID
         state.frameQuery = query
         state.frameTotalCount = records.count
         var persistence = PersistenceClient.unimplemented

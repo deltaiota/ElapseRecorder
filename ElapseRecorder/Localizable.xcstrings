@@ -789,6 +789,22 @@
         }
       }
     },
+    "Back to Sessions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to Sessions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回会话列表"
+          }
+        }
+      }
+    },
     "Balanced" : {
       "localizations" : {
         "en" : {
@@ -1204,38 +1220,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择"
-          }
-        }
-      }
-    },
-    "Choose a Session" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose a Session"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择一个会话"
-          }
-        }
-      }
-    },
-    "Choose a Window" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose a Window"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择一个窗口"
           }
         }
       }
@@ -2236,22 +2220,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "HEIC，文件更小，细节更少"
-          }
-        }
-      }
-    },
-    "Hide Details" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hide Details"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "收起详情"
           }
         }
       }
@@ -3848,22 +3816,6 @@
         }
       }
     },
-    "Session Screenshots" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Session Screenshots"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本会话截图"
-          }
-        }
-      }
-    },
     "Sessions" : {
       "localizations" : {
         "en" : {
@@ -3940,22 +3892,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示捕获时间"
-          }
-        }
-      }
-    },
-    "Show Details" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show Details"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "展开详情"
           }
         }
       }
@@ -4373,22 +4309,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "至"
-          }
-        }
-      }
-    },
-    "Timeline unavailable" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Timeline unavailable"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法加载时间线"
           }
         }
       }

@@ -50,7 +50,8 @@ extension ViewerFeature {
                 }
                 state.isLoadingSessions = false
                 guard let refreshing, state.selectedSessionID == refreshing else { return .none }
-                var effects = [loadWindows(sessionID: refreshing), loadTimelineGraph(sessionID: refreshing)]
+                var effects = [loadWindows(sessionID: refreshing)]
+                if state.isShowingTimeline { effects.append(loadTimelineGraph(sessionID: refreshing)) }
                 if let query = state.frameQuery { effects.append(loadFramePage(query: query, position: .first)) }
                 return .merge(effects)
 
@@ -60,48 +61,39 @@ extension ViewerFeature {
                 if let selectedWindowID = state.selectedWindowID,
                    !windows.contains(where: { $0.id == selectedWindowID })
                 {
-                    state.selectedWindowID = nil
-                    state.selectedSegment = nil
-                    state.clearScreenshotSelection()
-                    state.windowTimelineEntries = []
-                    state.clearFramePage()
+                    return selectWindow(nil, state: &state)
                 }
                 return .none
 
+            case let .timelinePresentationChanged(presented):
+                guard presented != state.isShowingTimeline, let id = state.selectedSessionID else { return .none }
+                guard presented else {
+                    state.dismissTimeline()
+                    return .none
+                }
+                state.isShowingTimeline = true
+                return loadTimelineGraph(sessionID: id)
+
             case let .timelineFailed(sessionID, message):
-                guard state.selectedSessionID == sessionID else { return .none }
-                state.isLoadingTimeline = false
+                guard state.isShowingTimeline, state.selectedSessionID == sessionID else { return .none }
+                state.dismissTimeline()
                 state.errorMessage = message
                 return .none
 
             case let .sessionTimelineLoaded(timeline):
-                guard state.selectedSessionID == timeline.sessionID else { return .none }
-                // A single unambiguous window can populate the gallery once. Refreshing the
-                // timeline must never replace an explicit selection or reopen a cleared gallery.
-                let isFirstVisit = state.sessionTimeline == nil && state.windowPickerSelection == nil
+                guard state.isShowingTimeline, state.selectedSessionID == timeline.sessionID else { return .none }
                 state.sessionTimeline = timeline
-                state.isLoadingTimeline = false
-                if isFirstVisit, timeline.lanes.count == 1, let lane = timeline.lanes.first,
-                   lane.segments.count <= 1, lane.screenshotCount > 0
-                {
-                    return selectWindow(lane.windowID, state: &state)
-                }
                 return .none
 
             case let .windowSegmentSelected(windowID, segment):
+                state.dismissTimeline()
                 guard state.selectedWindowID != windowID || state.selectedSegment != segment else { return .none }
                 return selectWindow(windowID, segment: segment, state: &state)
 
             case let .windowPickerSelectionChanged(selection):
+                state.dismissTimeline()
                 guard selection != state.windowPickerSelection || state.selectedSegment != nil else { return .none }
                 switch selection {
-                case nil:
-                    state.selectedWindowID = nil
-                    state.selectedSegment = nil
-                    state.windowTimelineEntries = []
-                    state.clearScreenshotSelection()
-                    state.clearFramePage()
-                    return .cancel(id: CancelID.page)
                 case .session:
                     return selectWindow(nil, state: &state)
                 case let .window(id):
@@ -109,14 +101,7 @@ extension ViewerFeature {
                 }
 
             case let .sessionListSelectionChanged(selection):
-                switch selection {
-                case .flat:
-                    return selectFlatGallery(state: &state)
-                case let .session(id: sessionID):
-                    return selectSession(sessionID, state: &state)
-                case nil:
-                    return selectSession(nil, state: &state)
-                }
+                return selectGallery(selection, state: &state)
 
             case let .framePageLoaded(query, page, position):
                 guard state.frameQuery == query,
@@ -265,8 +250,7 @@ extension ViewerFeature {
 
             case .storage(.delegate(.capturesMoved)):
                 // The old URLs are invalid even when the frame IDs are unchanged.
-                state.windowTimelineEntries = []
-                state.flatTimelineEntries = []
+                state.galleryEntries = []
                 state.clearScreenshotSelection()
                 return refresh(state)
 
@@ -288,6 +272,15 @@ extension ViewerFeature {
                 state.errorMessage = nil
                 return .none
             }
+        }
+        .onChange(of: \.frameQuery) { _, query in
+            Reduce { _, _ in
+                guard query == nil else { return .none }
+                return .merge(.cancel(id: CancelID.page), .cancel(id: CancelID.windows), .cancel(id: CancelID.cadence))
+            }
+        }
+        .onChange(of: \.isShowingTimeline) { wasOpen, _ in
+            Reduce { _, _ in wasOpen ? .cancel(id: CancelID.timeline) : .none }
         }
         .onChange(of: \.isPreviewing) { wasOpen, _ in
             Reduce { _, _ in wasOpen ? .cancel(id: CancelID.preview) : .none }

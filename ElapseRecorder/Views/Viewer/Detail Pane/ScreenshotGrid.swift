@@ -111,6 +111,7 @@ struct ScreenshotGrid: View {
             .focusEffectDisabled()
             .focused($isFocused)
             .libraryFocus(.screenshots, focused: isFocused) { isFocused = true }
+            .onAppear { isFocused = true }
             .onKeyPress { handleKey($0, columnCount: columnCount, proxy: proxy) }
             .onChange(of: jumpToLatestTrigger) {
                 proxy.scrollTo(VerticalEdge.bottom, anchor: .bottom)
@@ -219,6 +220,7 @@ struct ScreenshotGrid: View {
         let offset: Int
         switch key.key {
         case .escape:
+            guard previewID != nil || !selectedIDs.isEmpty else { return .ignored }
             if previewID != nil { dismissQuickLook() } else { clearSelection() }
             return .handled
         case .space:

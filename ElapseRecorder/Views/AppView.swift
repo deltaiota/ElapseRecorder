@@ -1,13 +1,13 @@
 import ComposableArchitecture
 import Foundation
 import Luminare
+import QuickLook
 import SFSafeSymbols
 import SwiftUI
 import TranslateKit
 
 struct AppView: View {
     let store: StoreOf<AppFeature>
-    @Binding var showsDetail: Bool
     let presentation: LibraryPresentation
     @Environment(\.luminareTitleBarHeight) private var titleBarHeight
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -37,11 +37,29 @@ struct AppView: View {
             .focusSection()
             .luminareBackground()
 
-            ViewerView(store: viewer, showsDetail: $showsDetail, captureConfiguration: configuration, actions: actions)
+            ViewerView(store: viewer, captureConfiguration: configuration, actions: actions)
+                .id(viewer.selectedBundleIdentifier)
                 .focusSection()
         }
         .environment(presentation)
         .libraryBackgroundBlocked(presentation.isShowingDialog || viewer.export.phase != nil)
+        .overlay {
+            if viewer.export.phase == .preparing {
+                ExportPreparationView { viewer.send(.export(.cancelButtonTapped)) }
+            }
+        }
+        .quickLookPreview(Binding(
+            get: { viewer.preview?.item?.url },
+            set: { if $0 == nil { viewer.send(.quickLookDismissed) } }
+        ))
+        .luminareModal(isPresented: .constant(viewer.export.status != nil)) {
+            if let status = viewer.export.status {
+                ExportProgressSheet(
+                    status: status,
+                    onCancel: { viewer.send(.export(.cancelButtonTapped)) }
+                )
+            }
+        }
         .luminareModal(isPresented: storage) {
             StorageManagementView(store: viewer, isPresented: storage)
         }
@@ -357,7 +375,7 @@ struct AppView: View {
     LuminareView {
         AppView(store: .init(initialState: AppFeature.State()) {
             AppFeature()
-        }, showsDetail: .constant(false), presentation: LibraryPresentation())
+        }, presentation: LibraryPresentation())
     }
-    .frame(width: 580, height: 660)
+    .frame(width: 860, height: 660)
 }

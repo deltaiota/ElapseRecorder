@@ -5,15 +5,27 @@ import SwiftUI
 
 struct ViewerView: View {
     let store: StoreOf<ViewerFeature>
-    @Binding var showsDetail: Bool
     var captureConfiguration = CaptureConfiguration()
     var actions = Actions()
-    @State private var refreshTrigger = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let destination = Binding {
+            store.sessionListSelection
+        } set: { selection in
+            store.send(.sessionListSelectionChanged(selection))
+        }
+        NavigationStack {
+            sessions
+                .navigationDestination(item: destination) { _ in
+                    DetailPaneView(store: store, onRefresh: actions.refresh)
+                        .navigationBarBackButtonHidden()
+                }
+        }
+    }
+
+    private var sessions: some View {
         let context = selectedAppContext
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             LuminarePane {
                 SessionListColumn(store: store, captureConfiguration: captureConfiguration)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -32,18 +44,8 @@ struct ViewerView: View {
                         Text("Sessions").font(.title2.weight(.semibold))
                     }
                     Spacer(minLength: 0)
-                    LuminareToolbarButtonGroup {
-                        Button {
-                            actions.refresh()
-                            refreshTrigger += 1
-                        } label: {
-                            refreshIcon
-                        }
-                        .accessibilityLabel("Refresh")
-                        .help("Refresh")
-
-                        detailToggle
-                    }
+                    LibraryRefreshButton(action: actions.refresh)
+                        .buttonStyle(.luminareToolbar)
                 }
             }
             if let context {
@@ -53,28 +55,6 @@ struct ViewerView: View {
                     .padding(16)
             }
         }
-    }
-
-    @ViewBuilder
-    private var refreshIcon: some View {
-        if reduceMotion {
-            Image(systemSymbol: .arrowCounterclockwise)
-        } else {
-            Image(systemSymbol: .arrowCounterclockwise)
-                .symbolEffect(.rotate, options: .speed(8), value: refreshTrigger)
-        }
-    }
-
-    private var detailToggle: some View {
-        let title: LocalizedStringKey = showsDetail ? "Hide Details" : "Show Details"
-        return Button {
-            showsDetail.toggle()
-        } label: {
-            Image(systemSymbol: .sidebarRight)
-        }
-        .accessibilityLabel(title)
-        .help(title)
-        .disabled(store.export.phase != nil)
     }
 
     /// The selected app, resolved from captured apps or synthesized from a whitelist entry
@@ -119,6 +99,24 @@ struct ViewerView: View {
                 config: config
             )
         )
+    }
+}
+
+struct LibraryRefreshButton: View {
+    let action: () -> Void
+    @State private var refreshTrigger = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            action()
+            if !reduceMotion { refreshTrigger += 1 }
+        } label: {
+            Image(systemSymbol: .arrowCounterclockwise)
+                .symbolEffect(.rotate, options: .speed(8), value: refreshTrigger)
+        }
+        .accessibilityLabel("Refresh")
+        .help("Refresh")
     }
 }
 
@@ -214,7 +212,7 @@ extension ViewerView {
     LuminareView {
         ViewerView(store: .init(initialState: ViewerFeature.State()) {
             ViewerFeature()
-        }, showsDetail: .constant(false))
+        })
     }
-    .frame(width: 350, height: 660)
+    .frame(width: 630, height: 660)
 }

@@ -52,7 +52,6 @@ struct ScreenshotGridBottomBar: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(12)
         }
-        .background(.bar)
     }
 
     private func actions(compact: Bool) -> some View {

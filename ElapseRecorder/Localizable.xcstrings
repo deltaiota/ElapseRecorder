@@ -595,22 +595,6 @@
         }
       }
     },
-    "All Sessions" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All Sessions"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全部会话"
-          }
-        }
-      }
-    },
     "Apply Now" : {
       "localizations" : {
         "en" : {

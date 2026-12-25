@@ -12,35 +12,45 @@ struct DetailPaneView: View {
     @Default(.screenshotGridItemSize) private var gridItemSize
 
     var body: some View {
-        LibraryDetailSplit {
-            TimelineColumn(store: store)
-                .environment(presentation)
-        } gallery: {
-            LuminarePane {
-                gallery
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } header: {
-                galleryHeader
+        workspace
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .libraryBackgroundBlocked(presentation.isShowingDialog || store.export.phase != nil)
+            .overlay {
+                if store.export.phase == .preparing {
+                    ExportPreparationView { store.send(.export(.cancelButtonTapped)) }
+                }
             }
-            .environment(presentation)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .libraryBackgroundBlocked(presentation.isShowingDialog || store.export.phase != nil)
-        .overlay {
-            if store.export.phase == .preparing {
-                ExportPreparationView { store.send(.export(.cancelButtonTapped)) }
+            .quickLookPreview(Binding(
+                get: { store.preview?.item?.url },
+                set: { if $0 == nil { store.send(.quickLookDismissed) } }
+            ))
+            .luminareModal(isPresented: .constant(store.export.status != nil)) {
+                if let status = store.export.status {
+                    ExportProgressSheet(
+                        status: status,
+                        onCancel: { store.send(.export(.cancelButtonTapped)) }
+                    )
+                }
             }
+    }
+
+    @ViewBuilder private var workspace: some View {
+        let screenshots = LuminarePane {
+            gallery
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } header: {
+            galleryHeader
         }
-        .quickLookPreview(Binding(
-            get: { store.preview?.item?.url },
-            set: { if $0 == nil { store.send(.quickLookDismissed) } }
-        ))
-        .luminareModal(isPresented: .constant(store.export.status != nil)) {
-            if let status = store.export.status {
-                ExportProgressSheet(
-                    status: status,
-                    onCancel: { store.send(.export(.cancelButtonTapped)) }
-                )
+        .environment(presentation)
+
+        if store.isShowingFlatGallery {
+            screenshots.focusSection()
+        } else {
+            LibraryDetailSplit {
+                TimelineColumn(store: store)
+                    .environment(presentation)
+            } gallery: {
+                screenshots
             }
         }
     }
@@ -114,21 +124,23 @@ struct DetailPaneView: View {
             if store.isLoadingFrames, store.galleryEntries.isEmpty {
                 LibraryProgress(label: "Loading screenshots…")
             } else {
-                ScreenshotGrid(
-                    entries: store.galleryEntries,
-                    selectedIDs: $store.selectedScreenshotIDs.sending(\.screenshotSelectionChanged),
-                    itemSize: gridItemSize.value,
-                    jumpToLatestTrigger: store.jumpToLatestTrigger,
-                    pagingEdge: store.nextFramePage.map { $0.backwards ? .top : .bottom },
-                    previewID: store.preview?.frameID,
-                    selectAll: { store.send(.selectAllScreenshots) },
-                    openQuickLook: { store.send(.quickLookRequested($0)) },
-                    dismissQuickLook: { store.send(.quickLookDismissed) },
-                    revealScreenshot: { store.send(.revealScreenshotInFinder($0)) },
-                    loadMore: { store.send(.loadMoreFramesRequested) }
-                )
-                .id(query)
-                .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar() }
+                VStack(spacing: 0) {
+                    ScreenshotGrid(
+                        entries: store.galleryEntries,
+                        selectedIDs: $store.selectedScreenshotIDs.sending(\.screenshotSelectionChanged),
+                        itemSize: gridItemSize.value,
+                        jumpToLatestTrigger: store.jumpToLatestTrigger,
+                        pagingEdge: store.nextFramePage.map { $0.backwards ? .top : .bottom },
+                        previewID: store.preview?.frameID,
+                        selectAll: { store.send(.selectAllScreenshots) },
+                        openQuickLook: { store.send(.quickLookRequested($0)) },
+                        dismissQuickLook: { store.send(.quickLookDismissed) },
+                        revealScreenshot: { store.send(.revealScreenshotInFinder($0)) },
+                        loadMore: { store.send(.loadMoreFramesRequested) }
+                    )
+                    .id(query)
+                    bottomBar()
+                }
             }
         } else if store.isLoadingTimeline {
             Color.clear

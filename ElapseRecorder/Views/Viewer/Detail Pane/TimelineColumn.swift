@@ -9,9 +9,7 @@ struct TimelineColumn: View {
     var body: some View {
         LuminarePane {
             Group {
-                if store.isShowingFlatGallery {
-                    ContentUnavailableView("All Sessions", systemSymbol: .rectangleStack)
-                } else if let timeline = store.sessionTimeline {
+                if let timeline = store.sessionTimeline {
                     TimelineGraphView(timeline: timeline, store: store)
                         .id(timeline.sessionID)
                 } else if store.isLoadingTimeline {
@@ -27,9 +25,7 @@ struct TimelineColumn: View {
             HStack(spacing: 8) {
                 Text("Timeline").font(.title2.weight(.semibold))
                 Spacer(minLength: 0)
-                if store.windowPickerSelection != .session,
-                   store.sessionTimeline?.lanes.contains(where: { $0.screenshotCount > 0 }) == true
-                {
+                if store.sessionTimeline?.lanes.contains(where: { $0.screenshotCount > 0 }) == true {
                     ViewThatFits(in: .horizontal) {
                         Button(action: showSession) {
                             Text("Session Screenshots").padding(.horizontal, 8)
@@ -38,6 +34,7 @@ struct TimelineColumn: View {
                         Button(action: showSession) { Image(systemSymbol: .photoStack) }
                             .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
                     }
+                    .disabled(store.windowPickerSelection == .session)
                     .accessibilityLabel("Session Screenshots")
                     .help("Session Screenshots")
                 }

@@ -116,7 +116,7 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
         background.autoresizingMask = [.width, .height]
         container.addSubview(background, positioned: .below, relativeTo: nil)
 
-        // One outer split item keeps both detail columns mounted and under the same button's control.
+        // Switching gallery scope must not move the outer divider or change the user's detail toggle.
         let detail = Self.item(size: detailSize) { [presentation = self.presentation] in
             DetailPaneView(store: viewer, presentation: presentation)
         }

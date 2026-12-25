@@ -16,7 +16,6 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
     private let viewer: StoreOf<ViewerFeature>
     private let presentation = LibraryPresentation()
     private let trailing: NSLayoutConstraint
-    private var detailWidth: CGFloat
     private var slide: Slide?
     private var slideTimer: Timer?
     private var persistenceTimer: Timer?
@@ -70,7 +69,6 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
             CGFloat(Defaults[.libraryDetailWidth]),
             availableContentWidth: detailAvailableContentWidth
         )
-        self.detailWidth = detailWidth
         let dividerWidth = split.splitView.dividerThickness
         let browserWidth = showsDetail
             ? max(LibraryLayout.compactMinimumSize.width, contentSize.width - detailWidth - dividerWidth)
@@ -216,7 +214,7 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
             slide.startedAt = CACurrentMediaTime()
             self.slide = slide
         } else {
-            slide = beginSlide(in: window, expanding: visible)
+            beginSlide(in: window, expanding: visible)
         }
         guard animated else { return finishSlide() }
         // A display link can stop mid-slide when its screen sleeps or disconnects.
@@ -243,63 +241,46 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
         guard let slide else { return }
         slideTimer?.invalidate()
         slideTimer = nil
-        self.slide = nil
         window?.setFrame(slide.target, display: true)
         split.splitViewItems[1].isCollapsed = !slide.opening
         slide.width.isActive = false
         trailing.isActive = true
         updateMinimumContentSize(showingDetails: slide.opening)
+        window?.layoutIfNeeded()
+        self.slide = nil
         persistCurrentLayout()
     }
 
-    private func beginSlide(in window: NSWindow, expanding: Bool) -> Slide {
-        var compact = window.frame
-        var expanded = window.frame
-        let detail = split.splitViewItems[1]
+    private func beginSlide(in window: NSWindow, expanding: Bool) {
+        let bounds = window.screen?.visibleFrame
+        let savedWidth = expanding ? Defaults[.libraryExpandedWindowWidth] : Defaults[.libraryCompactWindowWidth]
+        var target = window.frame
+        target.size.width = LibraryLayout.constrainedContentSize(
+            CGSize(width: savedWidth, height: target.height),
+            minimum: expanding ? LibraryLayout.expandedMinimumSize : LibraryLayout.compactMinimumSize,
+            available: bounds?.size ?? (expanding ? LibraryLayout.defaultExpandedSize : LibraryLayout.defaultCompactSize)
+        ).width
+        if let bounds {
+            target.origin.x = max(bounds.minX, min(target.minX, bounds.maxX - target.width))
+        }
+
+        let expanded = expanding ? target : window.frame
+        let width = split.view.widthAnchor.constraint(equalToConstant: expanded.width)
+        // Uncollapsing synchronously reports the minimum detail width before we can restore the divider.
+        slide = Slide(
+            compact: expanding ? window.frame : target, expanded: expanded, width: width,
+            start: window.frame, startedAt: CACurrentMediaTime(), opening: expanding
+        )
+        if !expanding { updateMinimumContentSize(showingDetails: false) }
+        trailing.isActive = false
+        width.isActive = true
+        split.splitViewItems[1].isCollapsed = false
+        window.layoutIfNeeded()
         if expanding {
-            if let bounds = window.screen?.visibleFrame {
-                expanded.size.width = LibraryLayout.constrainedContentSize(
-                    CGSize(width: CGFloat(Defaults[.libraryExpandedWindowWidth]), height: expanded.height),
-                    minimum: LibraryLayout.expandedMinimumSize,
-                    available: bounds.size
-                ).width
-                expanded.origin.x = max(bounds.minX, min(expanded.minX, bounds.maxX - expanded.width))
-            } else {
-                expanded.size.width += detailWidth + split.splitView.dividerThickness
-            }
-            detailWidth = LibraryLayout.constrainedDetailWidth(
+            let detailWidth = LibraryLayout.constrainedDetailWidth(
                 CGFloat(Defaults[.libraryDetailWidth]),
                 availableContentWidth: expanded.width
             )
-        } else {
-            let measuredWidth = detail.viewController.view.frame.width
-            if measuredWidth > 0 {
-                detailWidth = LibraryLayout.constrainedDetailWidth(
-                    measuredWidth,
-                    availableContentWidth: window.contentView?.bounds.width ?? window.frame.width
-                )
-            }
-            if let bounds = window.screen?.visibleFrame {
-                compact.size.width = LibraryLayout.constrainedContentSize(
-                    CGSize(width: CGFloat(Defaults[.libraryCompactWindowWidth]), height: compact.height),
-                    minimum: LibraryLayout.compactMinimumSize,
-                    available: bounds.size
-                ).width
-                compact.origin.x = max(bounds.minX, min(compact.minX, bounds.maxX - compact.width))
-            } else {
-                compact.size.width = max(
-                    split.splitViewItems[0].viewController.view.frame.width,
-                    LibraryLayout.compactMinimumSize.width
-                )
-            }
-            updateMinimumContentSize(showingDetails: false)
-        }
-        let width = split.view.widthAnchor.constraint(equalToConstant: expanded.width)
-        trailing.isActive = false
-        width.isActive = true
-        detail.isCollapsed = false
-        window.layoutIfNeeded()
-        if expanding {
             let browserWidth = max(
                 LibraryLayout.compactMinimumSize.width,
                 expanded.width - detailWidth - split.splitView.dividerThickness
@@ -307,7 +288,6 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
             split.splitView.setPosition(browserWidth, ofDividerAt: 0)
             window.layoutIfNeeded()
         }
-        return Slide(compact: compact, expanded: expanded, width: width, start: window.frame, startedAt: CACurrentMediaTime(), opening: expanding)
     }
 
     private static func item(size: NSSize, @ViewBuilder content: @escaping () -> some View) -> NSSplitViewItem {
@@ -344,16 +324,20 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
             Defaults[.libraryCompactWindowWidth] = Double(contentSize.width)
             Defaults[.libraryCompactWindowHeight] = Double(contentSize.height)
         } else {
-            let measuredWidth = detail.viewController.view.frame.width
-            if measuredWidth > 0 {
-                detailWidth = LibraryLayout.constrainedDetailWidth(
-                    measuredWidth,
-                    availableContentWidth: contentSize.width
-                )
-            }
             Defaults[.libraryExpandedWindowWidth] = Double(contentSize.width)
             Defaults[.libraryExpandedWindowHeight] = Double(contentSize.height)
-            Defaults[.libraryDetailWidth] = Double(detailWidth)
+            let measuredWidth = detail.viewController.view.frame.width
+            guard measuredWidth > 0 else { return }
+            let fittedWidth = LibraryLayout.constrainedDetailWidth(
+                CGFloat(Defaults[.libraryDetailWidth]),
+                availableContentWidth: contentSize.width
+            )
+            // A smaller display may only fit part of the preferred width. Fitting isn't a divider drag.
+            if measuredWidth != fittedWidth {
+                Defaults[.libraryDetailWidth] = LibraryLayout.constrainedDetailWidth(
+                    measuredWidth, availableContentWidth: contentSize.width
+                )
+            }
         }
     }
 
@@ -384,13 +368,6 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
             window?.isVisible == true,
             !split.splitViewItems[1].isCollapsed
         else { return }
-        let measuredWidth = split.splitViewItems[1].viewController.view.frame.width
-        if measuredWidth > 0 {
-            detailWidth = LibraryLayout.constrainedDetailWidth(
-                measuredWidth,
-                availableContentWidth: window?.contentView?.bounds.width ?? measuredWidth
-            )
-        }
         schedulePersistence()
     }
 

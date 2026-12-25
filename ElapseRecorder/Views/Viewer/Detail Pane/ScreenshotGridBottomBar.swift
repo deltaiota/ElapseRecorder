@@ -2,15 +2,13 @@ import Luminare
 import SFSafeSymbols
 import SwiftUI
 
-/// The detail-pane bottom bar: thumbnail-size controls, jump-to-latest, and export.
 struct ScreenshotGridBottomBar: View {
     @Binding var gridItemSize: GridItemSize
-    var onJumpToLatest: () -> Void
-    var isExportDisabled: Bool = false
-    var averageInterval: TimeInterval?
-    var totalCount: Int
-    var selectedCount: Int
-    var onExport: () -> Void
+    let onJumpToLatest: () -> Void
+    let averageInterval: TimeInterval?
+    let totalCount: Int
+    let isExportDisabled: Bool
+    let onExportAll: (() -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shrinkAnimationTrigger = 0
@@ -22,71 +20,48 @@ struct ScreenshotGridBottomBar: View {
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    zoomControls
-                    interval
-                    Spacer(minLength: 0)
-                    actions(compact: false)
+                    navigation
+                    scopeActions
                 }
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        zoomControls
-                        interval
-                    }
-                    Spacer(minLength: 0)
-                    actions(compact: false)
-                }
-                VStack(alignment: .trailing, spacing: 8) {
-                    HStack(spacing: 12) {
-                        zoomControls
-                        Spacer(minLength: 0)
-                        interval
-                    }
-                    actions(compact: false)
-                }
-                VStack(alignment: .trailing, spacing: 6) {
-                    zoomControls
-                    interval
-                    actions(compact: true)
+                VStack(spacing: 8) {
+                    scopeActions
+                    navigation
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(12)
         }
     }
 
-    private func actions(compact: Bool) -> some View {
-        HStack(spacing: 8) {
+    private var navigation: some View {
+        HStack(spacing: 12) {
+            zoomControls
             Button(action: onJumpToLatest) {
-                if compact {
-                    Image(systemSymbol: .arrowDownToLine).frame(width: 32)
-                } else {
+                ViewThatFits(in: .horizontal) {
                     Label("Jump to Latest", systemSymbol: .arrowDownToLine)
                         .padding(.horizontal, 10)
+                    Image(systemSymbol: .arrowDownToLine).frame(width: 32)
                 }
             }
-            .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
+            .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
             .accessibilityLabel("Jump to Latest")
             .help("Jump to Latest")
-
-            Button(action: onExport) {
-                Label(exportTitle, systemSymbol: .squareAndArrowUp)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .padding(.horizontal, 10)
-            }
-            .buttonStyle(.luminare(tinted: true))
-            .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
-            .disabled(isExportDisabled)
-            .accessibilityLabel(exportTitle)
-            .help(exportTitle)
         }
-        .layoutPriority(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var exportTitle: String {
-        if selectedCount > 0 { return String(localized: "Export \(selectedCount) Selected…") }
-        if totalCount > 0 { return String(localized: "Export All \(totalCount)…") }
-        return String(localized: "Export…")
+    @ViewBuilder
+    private var scopeActions: some View {
+        if let onExportAll {
+            HStack(spacing: 8) {
+                ScreenshotIntervalLabel(averageInterval: averageInterval)
+                Spacer(minLength: 0)
+                let title = totalCount > 0 ? String(localized: "Export All \(totalCount)…") : String(localized: "Export…")
+                ScreenshotExportButton(title: title, horizontalPadding: 10, action: onExportAll)
+                    .buttonStyle(.luminare(tinted: true))
+                    .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
+                    .disabled(isExportDisabled)
+            }
+        }
     }
 
     private var zoomControls: some View {
@@ -112,7 +87,7 @@ struct ScreenshotGridBottomBar: View {
                 ),
                 in: GridItemSize.minimum ... GridItemSize.maximum
             )
-            .frame(minWidth: 64, idealWidth: 72, maxWidth: 110)
+            .frame(width: 96)
             .accessibilityLabel("Thumbnail size")
 
             Button {
@@ -138,27 +113,55 @@ struct ScreenshotGridBottomBar: View {
                 .accessibilityHidden(true)
         }
     }
+}
 
-    @ViewBuilder
-    private var interval: some View {
+struct ScreenshotIntervalLabel: View {
+    let averageInterval: TimeInterval?
+
+    var body: some View {
         if let averageInterval {
+            let value = HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(averageInterval, format: .number.precision(.fractionLength(2)))
+                    .monospacedDigit()
+                Text("s", comment: "Time unit suffix for seconds")
+            }
             Label {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("Average interval")
-                    Text(averageInterval, format: .number.precision(.fractionLength(2)))
-                        .monospacedDigit()
-                    Text("s", comment: "Time unit suffix for seconds")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        Text("Average interval")
+                        value
+                    }
+                    value.fixedSize()
                 }
             } icon: {
                 Image(systemSymbol: .timer)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
-            .fixedSize()
+            .lineLimit(1)
             .accessibilityLabel("Average interval")
             .accessibilityValue(Text(Duration.seconds(averageInterval).formatted(.units(allowed: [.milliseconds, .seconds]))))
             .help("Calculated from original capture timestamps and preserved after compaction.")
         }
+    }
+}
+
+struct ScreenshotExportButton: View {
+    let title: String
+    var horizontalPadding: CGFloat = 0
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                Label(title, systemSymbol: .squareAndArrowUp)
+                Text(title).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .padding(.horizontal, horizontalPadding)
+        }
+        .keyboardShortcut("e", modifiers: [.command, .shift])
+        .accessibilityLabel(title)
+        .help(title)
     }
 }
 
@@ -168,8 +171,8 @@ struct ScreenshotGridBottomBar: View {
         onJumpToLatest: {},
         averageInterval: 1.48,
         totalCount: 501,
-        selectedCount: 0,
-        onExport: {}
+        isExportDisabled: false,
+        onExportAll: {}
     )
     .frame(width: 520)
 }

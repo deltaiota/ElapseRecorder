@@ -27,10 +27,9 @@ struct TimelineColumn: View {
                 Spacer(minLength: 0)
                 if store.sessionTimeline?.lanes.contains(where: { $0.screenshotCount > 0 }) == true {
                     ViewThatFits(in: .horizontal) {
-                        Button(action: showSession) {
-                            Text("Session Screenshots").padding(.horizontal, 8)
-                        }
-                        .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
+                        Button("Session Screenshots", action: showSession)
+                            .buttonStyle(.luminareToolbarText)
+                            .fixedSize()
                         Button(action: showSession) { Image(systemSymbol: .photoStack) }
                             .buttonStyle(.luminareToolbar)
                     }

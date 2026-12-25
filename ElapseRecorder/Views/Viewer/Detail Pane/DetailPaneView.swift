@@ -124,22 +124,10 @@ struct DetailPaneView: View {
             if store.isLoadingFrames, store.galleryEntries.isEmpty {
                 LibraryProgress(label: "Loading screenshots…")
             } else {
+                let exportDisabled = store.exportSelection == nil || store.isMediaBusy
                 VStack(spacing: 0) {
-                    ScreenshotGrid(
-                        entries: store.galleryEntries,
-                        selectedIDs: $store.selectedScreenshotIDs.sending(\.screenshotSelectionChanged),
-                        itemSize: gridItemSize.value,
-                        jumpToLatestTrigger: store.jumpToLatestTrigger,
-                        pagingEdge: store.nextFramePage.map { $0.backwards ? .top : .bottom },
-                        previewID: store.preview?.frameID,
-                        selectAll: { store.send(.selectAllScreenshots) },
-                        openQuickLook: { store.send(.quickLookRequested($0)) },
-                        dismissQuickLook: { store.send(.quickLookDismissed) },
-                        revealScreenshot: { store.send(.revealScreenshotInFinder($0)) },
-                        loadMore: { store.send(.loadMoreFramesRequested) }
-                    )
-                    .id(query)
-                    bottomBar()
+                    screenshotGrid(exportDisabled: exportDisabled).id(query)
+                    bottomBar(exportDisabled: exportDisabled)
                 }
             }
         } else if store.isLoadingTimeline {
@@ -151,22 +139,41 @@ struct DetailPaneView: View {
         }
     }
 
-    private func bottomBar() -> some View {
-        let selection = store.exportSelection
+    private func screenshotGrid(exportDisabled: Bool) -> ScreenshotGrid {
+        ScreenshotGrid(
+            entries: store.galleryEntries,
+            selectedIDs: $store.selectedScreenshotIDs.sending(\.screenshotSelectionChanged),
+            itemSize: gridItemSize.value,
+            jumpToLatestTrigger: store.jumpToLatestTrigger,
+            pagingEdge: store.nextFramePage.map { $0.backwards ? .top : .bottom },
+            previewID: store.preview?.frameID,
+            averageInterval: store.averageScreenshotInterval,
+            isExportDisabled: exportDisabled,
+            onExport: exportScreenshots,
+            selectAll: { store.send(.selectAllScreenshots) },
+            openQuickLook: { store.send(.quickLookRequested($0)) },
+            dismissQuickLook: { store.send(.quickLookDismissed) },
+            revealScreenshot: { store.send(.revealScreenshotInFinder($0)) },
+            loadMore: { store.send(.loadMoreFramesRequested) }
+        )
+    }
+
+    private func bottomBar(exportDisabled: Bool) -> ScreenshotGridBottomBar {
+        let exportAll: (() -> Void)? = store.selectedScreenshotIDs.count > 1 ? nil : { exportScreenshots() }
         return ScreenshotGridBottomBar(
             gridItemSize: $gridItemSize,
             onJumpToLatest: { store.send(.jumpToLatestRequested) },
-            isExportDisabled: selection == nil || store.isMediaBusy,
             averageInterval: store.averageScreenshotInterval,
             totalCount: store.frameTotalCount,
-            selectedCount: selection?.isExplicit == true ? store.selectedScreenshotIDs.count : 0,
-            onExport: {
-                // A click through Finder can trigger this button without activating the app.
-                // Request focus here, not after a potentially long export preparation.
-                NSApp.activate()
-                store.send(.exportButtonTapped)
-            }
+            isExportDisabled: exportDisabled,
+            onExportAll: exportAll
         )
+    }
+
+    private func exportScreenshots() {
+        // Activate on the click, before preparation can outlive the user's focus change.
+        NSApp.activate()
+        store.send(.exportButtonTapped)
     }
 }
 

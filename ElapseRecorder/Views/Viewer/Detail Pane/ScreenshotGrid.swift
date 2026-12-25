@@ -1,4 +1,5 @@
 import AppKit
+import Luminare
 import SFSafeSymbols
 import SwiftUI
 import TranslateKit
@@ -10,6 +11,9 @@ struct ScreenshotGrid: View {
     let jumpToLatestTrigger: Int
     let pagingEdge: VerticalEdge?
     let previewID: UUID?
+    let averageInterval: TimeInterval?
+    let isExportDisabled: Bool
+    let onExport: () -> Void
     let selectAll: () -> Void
     let openQuickLook: (ScreenshotRecord) -> Void
     let dismissQuickLook: () -> Void
@@ -21,28 +25,72 @@ struct ScreenshotGrid: View {
         case fits(height: CGFloat)
     }
 
+    private struct Viewport: Equatable {
+        let height: CGFloat
+        let atEnd: Bool
+
+        init(_ geometry: ScrollGeometry) {
+            height = geometry.containerSize.height
+            let offset = geometry.contentOffset.y + geometry.contentInsets.top
+            atEnd = offset > 0 && offset + height >= geometry.contentSize.height - 0.5
+        }
+    }
+
     @State private var anchorID: UUID?
     @State private var cursorID: UUID?
     @State private var pendingMove: (offset: Int, extending: Bool)?
-    @State private var gridWidth: CGFloat = 0
-    private var effectiveSize: CGFloat { gridWidth > 0 ? min(gridWidth, itemSize) : itemSize }
-    private var columnCount: Int { max(1, Int((gridWidth + 14) / (effectiveSize + 14))) }
+    @State private var scrollerStyle = NSScroller.preferredScrollerStyle
     @FocusState private var isFocused: Bool
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
+        GeometryReader { geometry in
+            // A legacy scrollbar can otherwise make the thumbnails just short enough
+            // to hide the scrollbar again, repeatedly changing the number or height of rows.
+            let viewport = NSScrollView.contentSize(
+                forFrameSize: geometry.size, horizontalScrollerClass: nil, verticalScrollerClass: NSScroller.self,
+                borderType: .noBorder, controlSize: .regular, scrollerStyle: scrollerStyle
+            )
+            // Resize the viewport only once. Changing a scroll inset and the fixed footer
+            // together can leave AppKit scrolled above the last row when selection clears.
+            VStack(spacing: 0) {
+                grid(width: max(1, viewport.width - 32))
+                if selectedIDs.count > 1 {
+                    selectionBar
+                        .padding([.horizontal, .bottom], 12)
+                }
+            }
+            .frame(width: geometry.size.width)
+            .clipped()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
+            scrollerStyle = NSScroller.preferredScrollerStyle
+        }
+    }
+
+    private func grid(width: CGFloat) -> some View {
+        let effectiveSize = min(width, itemSize)
+        let columnCount = max(1, Int((width + 14) / (effectiveSize + 14)))
         let displayedEntries = displayedEntries
-        ScrollViewReader { proxy in
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: effectiveSize), spacing: 14)], spacing: 14) {
                     ForEach(displayedEntries) { entry in
                         cell(for: entry).id(entry.id)
                     }
                 }
+                .frame(width: width)
                 .padding(16)
+                .frame(maxWidth: .infinity)
                 .id(VerticalEdge.bottom)
             }
-            .onGeometryChange(for: CGFloat.self) { max(0, $0.size.width - 32) } action: { gridWidth = $0 }
+            .scrollClipDisabled(selectedIDs.count > 1)
+            // A resize can hide the last row. A new page should never pull the reader to its end.
+            .onScrollGeometryChange(for: Viewport.self) { Viewport($0) } action: { previous, current in
+                if previous.atEnd, current.height < previous.height {
+                    proxy.scrollTo(VerticalEdge.bottom, anchor: .bottom)
+                }
+            }
             // Lazy cells appear before a jump has positioned the new page. Only the
             // viewport reaching the opposite edge should request another page.
             .onScrollGeometryChange(for: PageBoundary?.self) { geometry in
@@ -63,7 +111,7 @@ struct ScreenshotGrid: View {
             .focusEffectDisabled()
             .focused($isFocused)
             .libraryFocus(.screenshots, focused: isFocused) { isFocused = true }
-            .onKeyPress { handleKey($0, proxy: proxy) }
+            .onKeyPress { handleKey($0, columnCount: columnCount, proxy: proxy) }
             .onChange(of: jumpToLatestTrigger) {
                 proxy.scrollTo(VerticalEdge.bottom, anchor: .bottom)
             }
@@ -95,6 +143,30 @@ struct ScreenshotGrid: View {
                     )
                 }
             }
+        }
+    }
+
+    private var selectionBar: some View {
+        let title = String(localized: "Export \(selectedIDs.count) Selected…")
+        return LuminareFloatingBar {
+            VStack(spacing: 1) {
+                ScreenshotExportButton(title: title, action: onExport)
+                    .disabled(isExportDisabled)
+                ScreenshotIntervalLabel(averageInterval: averageInterval)
+            }
+            .frame(minWidth: 0, maxWidth: 160)
+
+            Button {
+                clearSelection()
+                isFocused = true
+            } label: {
+                // Keep the hit target and bar height stable as the interval loads.
+                Image(systemSymbol: .xmark)
+                    .frame(width: 32, height: 32)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel("Clear Selection")
+            .help("Clear Selection")
         }
     }
 
@@ -134,7 +206,7 @@ struct ScreenshotGrid: View {
         return nil
     }
 
-    private func handleKey(_ key: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
+    private func handleKey(_ key: KeyPress, columnCount: Int, proxy: ScrollViewProxy) -> KeyPress.Result {
         guard isEnabled else { return .ignored }
         let modifiers = key.modifiers.intersection([.command, .control, .option, .shift])
         let extending = modifiers.contains(.shift)

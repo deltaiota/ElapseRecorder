@@ -1353,6 +1353,22 @@
         }
       }
     },
+    "Clear Selection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Selection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消选择"
+          }
+        }
+      }
+    },
     "Closed %lld stale open capture sessions." : {
       "extractionState" : "stale",
       "localizations" : {

@@ -18,8 +18,6 @@ struct ApplicationSelectionSheet: View {
     @State private var importError: String?
     @FocusState private var searchFocused: Bool
 
-    private static let controlColumnWidth: CGFloat = 265
-
     init(source: Source, isPresented: Binding<Bool>) {
         self.source = source
         _isPresented = isPresented
@@ -34,17 +32,21 @@ struct ApplicationSelectionSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             LuminarePane {
-                if model.visibleGroups.isEmpty {
-                    emptyResults.frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    LuminareForm(pinsSectionHeaders: true, fixedHeader: selectionActions) {
-                        ForEach(model.visibleGroups) { group in
-                            applicationList(group)
+                VStack(spacing: 0) {
+                    selectionActions
+                        .padding([.horizontal, .top], 16)
+                    if model.visibleGroups.isEmpty {
+                        emptyResults.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        LuminareForm(pinsSectionHeaders: true) {
+                            ForEach(model.visibleGroups) { group in
+                                applicationList(group)
+                            }
                         }
+                        .luminareFormSpacing(4)
+                        // Reset the pinned list on a new query, not the focused search field.
+                        .id(model.searchText)
                     }
-                    .luminareFormSpacing(4)
-                    // A new query can remove the pinned group and every row at the current scroll offset.
-                    .id(model.searchText)
                 }
             } header: {
                 HStack(spacing: 8) {
@@ -56,11 +58,9 @@ struct ApplicationSelectionSheet: View {
                             .labelStyle(.iconOnly)
                             .buttonStyle(.luminareToolbar)
                             .help("Refresh")
-                        Button { isImporting = true } label: {
-                            Label("Choose App Files…", systemSymbol: .folderBadgePlus)
-                                .padding(.horizontal, 10)
-                        }
-                        .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
+                        Button("Choose App Files…", systemSymbol: .folderBadgePlus) { isImporting = true }
+                            .buttonStyle(.luminareToolbarText)
+                            .fixedSize()
                     }
                 }
                 .luminareMinHeight(32)
@@ -75,10 +75,9 @@ struct ApplicationSelectionSheet: View {
                     .padding([.horizontal, .top], 16)
             }
             HStack(spacing: 8) {
-                LuminareSearchField("Search Applications", text: $model.searchText)
-                    .focused($searchFocused)
-                    .luminareCornerRadius(8)
-                    .frame(maxWidth: Self.controlColumnWidth)
+                Text("\(model.selection.count) applications selected")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 DialogButton(title: "Cancel") { isPresented = false }
                     .keyboardShortcut(searchFocused ? nil : .cancelAction)
@@ -168,14 +167,14 @@ struct ApplicationSelectionSheet: View {
         .minimumScaleFactor(0.8)
     }
 
-    private var selectionCount: Text {
-        Text("\(model.selection.count) applications selected").monospacedDigit()
-    }
-
-    private func selectionActions() -> some View {
+    private var selectionActions: some View {
         let select: LocalizedStringKey = model.isFiltering ? "Select Matches" : "Select All"
         let deselect: LocalizedStringKey = model.isFiltering ? "Deselect Matches" : "Deselect All"
-        return HStack(spacing: 8) {
+        return HStack(spacing: 12) {
+            LuminareSearchField("Search Applications", text: $model.searchText)
+                .focused($searchFocused)
+                .luminareToolbarControls()
+                .luminareCornerRadius(8)
             LuminareButtonRow {
                 Button { model.setAllMatching(true) } label: { Text(select).padding(.horizontal, 6) }
                     .disabled(model.matchingIDs.isSubset(of: model.selection))
@@ -186,12 +185,7 @@ struct ApplicationSelectionSheet: View {
             .minimumScaleFactor(0.85)
             .luminareContentSize(hasFixedHeight: true)
             .luminareCornerRadius(8)
-            .frame(maxWidth: Self.controlColumnWidth)
-            Spacer(minLength: 0)
-            selectionCount
-                .foregroundStyle(.secondary)
-                .fixedSize()
-                .padding(.trailing, 10)
+            .frame(width: 256)
         }
     }
 
@@ -202,7 +196,6 @@ struct ApplicationSelectionSheet: View {
                 Label("No matching applications", systemSymbol: .appDashed)
             } description: {
                 Text("Try a different application name or bundle identifier.")
-                if !model.selection.isEmpty { selectionCount }
             }
         } else {
             ContentUnavailableView("No applications available", systemSymbol: .appDashed, description: isAdding ? Text("Choose application files manually if the application you want is not listed.") : nil)

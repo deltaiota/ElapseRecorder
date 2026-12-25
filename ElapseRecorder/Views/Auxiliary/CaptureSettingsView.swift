@@ -31,7 +31,6 @@ struct CaptureSettingsView: View {
                             (mode == .auto ? Text("Auto") : Text("Manual"))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
-                                .accessibilityAddTraits(config.captureMode == mode ? .isSelected : [])
                         }
                     }
                     .luminareCompactPickerStyle(.segmented)

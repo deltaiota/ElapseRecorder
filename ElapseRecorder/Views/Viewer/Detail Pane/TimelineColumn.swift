@@ -32,7 +32,7 @@ struct TimelineColumn: View {
                         }
                         .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
                         Button(action: showSession) { Image(systemSymbol: .photoStack) }
-                            .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
+                            .buttonStyle(.luminareToolbar)
                     }
                     .disabled(store.windowPickerSelection == .session)
                     .accessibilityLabel("Session Screenshots")

@@ -32,16 +32,18 @@ struct ViewerView: View {
                         Text("Sessions").font(.title2.weight(.semibold))
                     }
                     Spacer(minLength: 0)
-                    Button {
-                        actions.refresh()
-                        refreshTrigger += 1
-                    } label: {
-                        refreshIcon
+                    LuminareToolbarButtonGroup {
+                        Button {
+                            actions.refresh()
+                            refreshTrigger += 1
+                        } label: {
+                            refreshIcon
+                        }
+                        .accessibilityLabel("Refresh")
+                        .help("Refresh")
+
+                        detailToggle
                     }
-                    .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
-                    .accessibilityLabel("Refresh")
-                    .help("Refresh")
-                    detailToggle
                 }
             }
             if let context {
@@ -70,7 +72,6 @@ struct ViewerView: View {
         } label: {
             Image(systemSymbol: .sidebarRight)
         }
-        .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
         .accessibilityLabel(title)
         .help(title)
         .disabled(store.export.phase != nil)

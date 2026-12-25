@@ -54,7 +54,7 @@ struct ApplicationSelectionSheet: View {
                     if isAdding {
                         Button("Refresh", systemSymbol: .arrowCounterclockwise, action: refreshRunning)
                             .labelStyle(.iconOnly)
-                            .luminareContentSize(aspectRatio: 1, contentMode: .fit, hasFixedHeight: true)
+                            .buttonStyle(.luminareToolbar)
                             .help("Refresh")
                         Button { isImporting = true } label: {
                             Label("Choose App Files…", systemSymbol: .folderBadgePlus)

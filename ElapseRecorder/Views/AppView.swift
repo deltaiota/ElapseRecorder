@@ -72,7 +72,7 @@ struct AppView: View {
                     Image(systemSymbol: .exclamationmarkTriangleFill)
                         .foregroundStyle(.orange)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.luminareToolbar)
                 .accessibilityLabel("Request Screen Recording Permission")
                 .help("Request Screen Recording Permission")
                 .luminarePopover(isPresented: $isShowingRecordingPermissionHint) {

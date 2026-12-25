@@ -18,33 +18,7 @@ struct SessionListColumn: View {
     var body: some View {
         Group {
             if let app = store.selectedBundleIdentifier {
-                VStack(spacing: 0) {
-                    Button {
-                        if !store.isShowingFlatGallery { store.send(.sessionListSelectionChanged(.flat)) }
-                    } label: {
-                        Label("All Screenshots", systemSymbol: .photoStack)
-                    }
-                    .buttonStyle(.luminare(tinted: store.isShowingFlatGallery))
-                    .luminareContentSize(hasFixedHeight: true)
-                    .accessibilityAddTraits(store.isShowingFlatGallery ? .isSelected : [])
-                    .padding([.horizontal, .top], 16)
-
-                    if store.isLoadingSessions {
-                        ProgressView("Loading sessions…")
-                            .controlSize(.small)
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 12)
-                    } else if store.sessions.isEmpty {
-                        Label("No Sessions", systemSymbol: .film)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 24)
-                    } else {
-                        sessionGroups.id(app)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                sessionGroups.id(app)
             } else {
                 ContentUnavailableView(
                     "Choose an App",
@@ -72,31 +46,45 @@ struct SessionListColumn: View {
         }
     }
 
+    private func allScreenshotsButton() -> some View {
+        Button {
+            store.send(.sessionListSelectionChanged(.flat))
+        } label: {
+            Label("All Screenshots", systemSymbol: .photoStack)
+        }
+        .luminareContentSize(hasFixedHeight: true)
+        .disabled(store.isShowingFlatGallery)
+        .accessibilityAddTraits(store.isShowingFlatGallery ? .isSelected : [])
+    }
+
     private var sessionGroups: some View {
         let active = activeSessions
         let days = sessionDaySections
         return ScrollViewReader { proxy in
-            LuminareForm(pinsSectionHeaders: true) {
-                if let first = active.first {
-                    LuminareSection { sessionList(active) }
-                        .id(first.id)
-                }
-                ForEach(days) { section in
-                    let expanded = $collapsedSessionDaySections[contains: section.day].negate()
-                    let groupID = section.sessions[0].id
-                    LuminareSection {
-                        if expanded.wrappedValue { sessionList(section.sessions) }
-                    } header: {
-                        dayHeader(section.day, expanded: expanded)
+            LuminareForm(pinsSectionHeaders: true, fixedHeader: allScreenshotsButton) {
+                if store.isLoadingSessions {
+                    ProgressView("Loading sessions…")
+                        .controlSize(.small)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                } else if store.sessions.isEmpty {
+                    Label("No Sessions", systemSymbol: .film)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                } else {
+                    if let first = active.first {
+                        LuminareSection { sessionList(active) }
+                            .id(first.id)
                     }
-                    .luminareBorderedStates(expanded.wrappedValue ? .default : .none)
-                    .id(groupID)
-                    .onChange(of: expanded.wrappedValue) { _, open in
-                        // A pinned header must not scroll out with its disappearing rows.
-                        if !open { proxy.scrollTo(groupID) }
+                    ForEach(days) { section in
+                        daySection(section, proxy: proxy)
                     }
                 }
             }
+            .luminareFormSpacing(4)
             .libraryFocus(.sessions, focused: focusedList != nil) {
                 let visible = days.lazy.filter { !collapsedSessionDaySections.contains($0.day) }
                 let selected = visible.first { $0.sessions.contains { $0.id == store.selectedSessionID } }
@@ -136,6 +124,22 @@ struct SessionListColumn: View {
         }
     }
 
+    private func daySection(_ section: SessionDaySection, proxy: ScrollViewProxy) -> some View {
+        let expanded = $collapsedSessionDaySections[contains: section.day].negate()
+        let groupID = section.sessions[0].id
+        return LuminareSection(headerSpacing: 0, outerPadding: 0) {
+            if expanded.wrappedValue { sessionList(section.sessions) }
+        } header: {
+            dayHeader(section.day, expanded: expanded)
+        }
+        .luminareBorderedStates(expanded.wrappedValue ? .default : .none)
+        .id(groupID)
+        .onChange(of: expanded.wrappedValue) { _, open in
+            // A pinned header must not scroll out with its disappearing rows.
+            if !open { proxy.scrollTo(groupID) }
+        }
+    }
+
     private func dayHeader(_ day: Date, expanded: Binding<Bool>) -> some View {
         Button {
             withAnimation(reduceMotion ? nil : animation) {
@@ -150,6 +154,8 @@ struct SessionListColumn: View {
                     .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
                     .accessibilityHidden(true)
             }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 24)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

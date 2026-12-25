@@ -11,8 +11,8 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         state.selectedBundleIdentifier = "previous"
         state.sessions = [.init(id: UUID(), bundleIdentifier: "previous", displayName: "Previous", startedAt: .distantPast,
                                 endedAt: nil, windowCount: 1, screenshotCount: 1)]
-        state.frameQuery = FrameQuery(scope: .session(id: state.sessions[0].id))
-        state.isShowingTimeline = true
+        state.detail = .timeline(sessionID: state.sessions[0].id)
+        state.isLoadingTimeline = true
         let results = AsyncStream<[CaptureSessionSummary]>.makeStream()
         let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {
             $0.persistenceClient.sessions = { _ in
@@ -22,8 +22,8 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         }
         await store.send(.appSelected("current")) {
             $0.selectedBundleIdentifier = "current"
-            $0.frameQuery = nil
-            $0.isShowingTimeline = false
+            $0.detail = nil
+            $0.isLoadingTimeline = false
             $0.sessions = []
             $0.isLoadingSessions = true
         }
@@ -118,8 +118,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
             ),
         ]
         state.selectedBundleIdentifier = bundleIdentifier
-        state.frameQuery = FrameQuery(scope: .window(sessionID: sessionID, windowID: windowID))
-        state.isShowingTimeline = true
+        state.detail = .screenshots(.init(scope: .window(sessionID: sessionID, windowID: windowID)))
         state.sessionTimeline = SessionTimeline(
             sessionID: sessionID,
             startedAt: startedAt,
@@ -167,7 +166,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
     }
 
     @MainActor
-    func testSessionOpensWithoutReadingTitleHistoryAndTimelineNeverChangesScope() async throws {
+    func testSessionOpensTimelineAndBackReusesItWithoutReloadingScreenshots() async throws {
         let sessionID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000601"))
         let windowID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000602"))
         let window = WindowCaptureSummary(
@@ -223,23 +222,26 @@ final class ViewerFeatureLibraryTests: XCTestCase {
             }
         }
         store.exhaustivity = .off
-        await store.send(.sessionListSelectionChanged(.session(id: sessionID))).finish()
+        await store.send(.sessionListSelectionChanged(.session(id: sessionID)))
+        await store.receive(.sessionTimelineLoaded(timeline))
+        XCTAssertEqual(store.state.sessionListSelection, .session(id: sessionID))
+        XCTAssertEqual(store.state.sessionTimeline, timeline)
+        XCTAssertTrue(store.state.windows.isEmpty)
+        XCTAssertNil(store.state.frameQuery)
+        XCTAssertNil(store.state.exportSelection)
+
+        await store.send(.windowPickerSelectionChanged(.session)).finish()
         await store.skipReceivedActions()
-        XCTAssertEqual(reads.value, 0)
         XCTAssertEqual(store.state.windows, [window])
         XCTAssertEqual(store.state.galleryEntries, [.screenshot(frame)])
         XCTAssertEqual(store.state.windowPickerSelection, .session)
         XCTAssertEqual(store.state.exportSelection, .query(query))
-
-        await store.send(.timelinePresentationChanged(true))
-        await store.receive(.sessionTimelineLoaded(timeline))
+        await store.send(.backToTimeline)
+        XCTAssertEqual(store.state.detail, .timeline(sessionID: sessionID))
         XCTAssertEqual(store.state.sessionTimeline, timeline)
-        XCTAssertEqual(store.state.windowPickerSelection, .session)
-        await store.send(.timelinePresentationChanged(false))
-        await store.send(.sessionTimelineLoaded(timeline))
-        XCTAssertNil(store.state.sessionTimeline)
-        XCTAssertFalse(store.state.isShowingTimeline)
-        XCTAssertEqual(store.state.frameQuery, query)
+        XCTAssertEqual(reads.value, 1)
+        XCTAssertNil(store.state.frameQuery)
+        XCTAssertTrue(store.state.galleryEntries.isEmpty)
     }
 
     @MainActor
@@ -266,6 +268,9 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         let summaries = lanes.map { WindowCaptureSummary(id: $0.windowID, displayNumber: $0.displayNumber, label: nil, firstSeenAt: start,
                                                          lastSeenAt: $0.diedAt, screenshotCount: 1) }
         let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {
+            $0.persistenceClient.sessionTimeline = { id in
+                SessionTimeline(sessionID: id, startedAt: start, endedAt: nil, lanes: lanes, unavailableSpans: [])
+            }
             $0.persistenceClient.windows = { _ in summaries }
             $0.persistenceClient.framePage = { requested, _, _ in
                 XCTAssertEqual(requested, query)
@@ -274,7 +279,9 @@ final class ViewerFeatureLibraryTests: XCTestCase {
             $0.persistenceClient.framesByID = { ids in frames.filter { ids.contains($0.id) } }
         }
         store.exhaustivity = .off
-        await store.send(.sessionListSelectionChanged(.session(id: session))).finish()
+        await store.send(.sessionListSelectionChanged(.session(id: session)))
+        await store.receive(\.sessionTimelineLoaded)
+        await store.send(.windowPickerSelectionChanged(.session)).finish()
         await store.skipReceivedActions()
         XCTAssertEqual(store.state.galleryEntries.map(\.id), frames.prefix(2).map(\.id))
         XCTAssertEqual(store.state.windowPickerSelection, .session)
@@ -335,7 +342,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
             lastSeenAt: Date(timeIntervalSince1970: 1),
             screenshotCount: 1
         )]
-        state.frameQuery = query
+        state.detail = .screenshots(query)
         state.apps = [.init(bundleIdentifier: "com.example.App", displayName: "App", sessionCount: 1, screenshotCount: 1, lastCapturedAt: existing.capturedAt)]
         state.galleryEntries = [.screenshot(existing)]
         state.frameTotalCount = 1
@@ -360,10 +367,9 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         let previous = UUID()
         var state = ViewerFeature.State()
         state.selectedBundleIdentifier = "current"
-        state.frameQuery = FrameQuery(scope: .window(sessionID: current, windowID: UUID()))
+        state.detail = .screenshots(.init(scope: .window(sessionID: current, windowID: UUID())))
         state.sessions = [.init(id: current, bundleIdentifier: "current", displayName: "Current", startedAt: .distantPast,
                                 endedAt: nil, windowCount: 1, screenshotCount: 10)]
-        state.isShowingTimeline = true
         let store = TestStore(initialState: state) { ViewerFeature() }
         await store.send(.sessionsLoaded(bundleIdentifier: "previous", sessions: [], refreshing: previous))
         await store.send(.windowsLoaded(sessionID: previous, windows: []))
@@ -371,7 +377,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         await store.send(.framePageFailed(query: .init(scope: .session(id: previous)), message: "Previous session failed"))
         XCTAssertEqual(store.state.selectedSessionID, current)
         XCTAssertEqual(store.state.selectedWindowID, state.selectedWindowID)
-        XCTAssertTrue(store.state.isShowingTimeline)
+        XCTAssertNil(store.state.sessionTimeline)
     }
 
     @MainActor
@@ -389,7 +395,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         state.apps = [.init(bundleIdentifier: app, displayName: app, sessionCount: 1, screenshotCount: 5, lastCapturedAt: frames[4].capturedAt)]
         state.sessions = [.init(id: session, bundleIdentifier: app, displayName: app, startedAt: frames[0].capturedAt,
                                 endedAt: nil, windowCount: 1, screenshotCount: 5)]
-        state.frameQuery = query
+        state.detail = .screenshots(query)
         state.cadenceSelection = .query(query)
         state.apply(.init(frames: Array(frames.prefix(2)), nextCursor: .init(frame: frames[1]), totalCount: 5, averageInterval: 1), at: .first)
         let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {
@@ -435,7 +441,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
                                          videoFrameIndex: 2, videoPTSValue: 2, videoPTSTimescale: 30)
         var state = ViewerFeature.State()
         state.selectedBundleIdentifier = handle.bundleIdentifier
-        state.frameQuery = query
+        state.detail = .screenshots(query)
         state.frameTotalCount = 40000
         state.nextFramePage = .before(.init(frame: frame))
         state.galleryEntries = [.screenshot(frame)]
@@ -486,7 +492,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         var state = ViewerFeature.State()
         state.selectedScreenshotIDs = [frameID, otherID]
         state.cadenceSelection = .ids([frameID, otherID])
-        state.frameQuery = query
+        state.detail = .screenshots(query)
         state.averageScreenshotInterval = 10
         state.scopeAverageInterval = 2.5
         let store = TestStore(initialState: state) { ViewerFeature() }
@@ -514,7 +520,8 @@ final class ViewerFeatureLibraryTests: XCTestCase {
             fileSizeBytes: 2048
         )
         var state = ViewerFeature.State()
-        state.frameQuery = FrameQuery(scope: .session(id: sessionID))
+        state.detail = .screenshots(.init(scope: .session(id: sessionID)))
+        state.sessionTimeline = .init(sessionID: sessionID, startedAt: .distantPast, endedAt: nil, lanes: [], unavailableSpans: [])
 
         let store = TestStore(initialState: state) {
             ViewerFeature()
@@ -535,9 +542,14 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         await store.send(.screenshotSelectionChanged([windowScreenshot.id]))
         await store.send(.quickLookRequested(windowScreenshot))
         XCTAssertTrue(store.state.isPreviewing)
-        await store.send(.sessionListSelectionChanged(nil))
+        await store.send(.backToTimeline)
         await store.send(.framePageLoaded(query: query, page: .init(frames: [windowScreenshot], nextCursor: nil), position: .first))
-        XCTAssertNil(store.state.sessionTimeline)
+        await store.send(.windowsLoaded(sessionID: sessionID, windows: [.init(
+            id: windowID, displayNumber: 1, label: nil, firstSeenAt: .distantPast, lastSeenAt: .distantPast, screenshotCount: 1
+        )]))
+        XCTAssertEqual(store.state.detail, .timeline(sessionID: sessionID))
+        XCTAssertEqual(store.state.sessionTimeline, state.sessionTimeline)
+        XCTAssertTrue(store.state.windows.isEmpty)
         XCTAssertNil(store.state.windowPickerSelection)
         XCTAssertTrue(store.state.galleryEntries.isEmpty)
         XCTAssertFalse(store.state.isPreviewing)
@@ -573,12 +585,16 @@ final class ViewerFeatureLibraryTests: XCTestCase {
             screenshotCount: 1
         )
         var state = ViewerFeature.State()
-        state.frameQuery = FrameQuery(scope: .session(id: sessionID))
-        state.isShowingTimeline = true
+        state.detail = .timeline(sessionID: sessionID)
+        state.isLoadingTimeline = true
 
         let store = TestStore(initialState: state) {
             ViewerFeature()
         } withDependencies: {
+            $0.persistenceClient.windows = { _ in
+                [.init(id: windowID, displayNumber: 1, label: "Canvas", firstSeenAt: segment.startedAt,
+                       lastSeenAt: outOfRange.capturedAt, screenshotCount: 2)]
+            }
             $0.persistenceClient.framePage = { query, _, _ in
                 XCTAssertEqual(query.scope, .window(sessionID: sessionID, windowID: windowID))
                 if let range = query.capturedAt {
@@ -597,11 +613,11 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         await store.send(.sessionTimelineLoaded(.init(sessionID: sessionID, startedAt: segment.startedAt, endedAt: nil,
                                                       lanes: [lane], unavailableSpans: [])))
         XCTAssertEqual(store.state.sessionTimeline?.lanes, [lane])
-        XCTAssertEqual(store.state.frameQuery?.scope, .session(id: sessionID))
-        await store.send(.windowSegmentSelected(windowID: windowID, segment: segment))
+        XCTAssertNil(store.state.frameQuery)
+        await store.send(.windowSegmentSelected(windowID: windowID, segment: segment)).finish()
         await store.skipReceivedActions()
         XCTAssertEqual(store.state.galleryEntries, [.screenshot(inRange)])
-        XCTAssertFalse(store.state.isShowingTimeline)
+        XCTAssertEqual(store.state.frameQuery?.capturedAt, segment.startedAt ... segment.endedAt)
         XCTAssertEqual(store.state.sessionListSelection, .session(id: sessionID))
         await store.send(.screenshotSelectionChanged([inRange.id]))
         await store.send(.windowSegmentSelected(windowID: windowID, segment: segment))
@@ -620,7 +636,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         let sessionID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000608"))
         let windowID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000609"))
         var state = ViewerFeature.State()
-        state.frameQuery = FrameQuery(scope: .window(sessionID: sessionID, windowID: windowID))
+        state.detail = .screenshots(.init(scope: .window(sessionID: sessionID, windowID: windowID)))
         state.selectedScreenshotIDs = [UUID()]
         let store = TestStore(initialState: state) {
             ViewerFeature()
@@ -635,20 +651,25 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         XCTAssertEqual(store.state.selectedScreenshotIDs, state.selectedScreenshotIDs)
         await store.send(.sessionListSelectionChanged(nil)) {
             $0.selectedScreenshotIDs = []
-            $0.frameQuery = nil
+            $0.detail = nil
         }
         await store.send(.sessionListSelectionChanged(nil))
     }
 
     @MainActor
-    func testBackDuringLoadCancelsSessionReadsBeforeOpeningAllScreenshots() async {
+    func testSwitchingToAllScreenshotsCancelsPendingSessionReads() async {
         let session = UUID()
         let app = "paint"
+        let timelineStarted = expectation(description: "Started timeline")
         let started = expectation(description: "Started session page and window list")
         started.expectedFulfillmentCount = 2
         var state = ViewerFeature.State()
         state.selectedBundleIdentifier = app
         let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {
+            $0.persistenceClient.sessionTimeline = { _ in
+                timelineStarted.fulfill()
+                return try await Task.never()
+            }
             $0.persistenceClient.windows = { _ in
                 started.fulfill()
                 return try await Task.never()
@@ -664,13 +685,16 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         }
         store.exhaustivity = .off
         await store.send(.sessionListSelectionChanged(.session(id: session)))
+        await fulfillment(of: [timelineStarted], timeout: 1)
+        await store.send(.windowPickerSelectionChanged(.session))
         await fulfillment(of: [started], timeout: 1)
         XCTAssertEqual(store.state.sessionListSelection, .session(id: session))
-        await store.send(.sessionListSelectionChanged(nil))
-        await store.finish()
-        XCTAssertFalse(store.state.isLoadingFrames)
         await store.send(.sessionListSelectionChanged(.flat))
         await store.receive(\.framePageLoaded)
+        await store.finish()
+        XCTAssertFalse(store.state.isLoadingFrames)
+        XCTAssertFalse(store.state.isLoadingTimeline)
+        await store.send(.backToTimeline)
         await store.send(.framePageFailed(query: .init(scope: .session(id: session)), message: "Previous session"))
         XCTAssertEqual(store.state.sessionListSelection, .flat)
         XCTAssertNil(store.state.selectedSessionID)
@@ -681,11 +705,59 @@ final class ViewerFeatureLibraryTests: XCTestCase {
     }
 
     @MainActor
+    func testChangingSessionFromFilteredGalleryReplacesOnlyTheDetail() async {
+        let earlier = UUID()
+        let later = UUID()
+        let window = UUID()
+        let oldQuery = FrameQuery(scope: .window(sessionID: earlier, windowID: window))
+        let oldTimeline = SessionTimeline(sessionID: earlier, startedAt: .distantPast, endedAt: nil, lanes: [], unavailableSpans: [])
+        let nextTimeline = SessionTimeline(sessionID: later, startedAt: Date(timeIntervalSince1970: 200), endedAt: nil, lanes: [], unavailableSpans: [])
+        let frame = ScreenshotRecord(id: UUID(), windowID: window, sessionID: earlier, capturedAt: .distantPast,
+                                     fileURL: URL(filePath: "/tmp/old.png"), fileSizeBytes: 1)
+        var state = ViewerFeature.State()
+        state.selectedBundleIdentifier = "paint"
+        state.sessions = [later, earlier].map { id in
+            CaptureSessionSummary(id: id, bundleIdentifier: "paint", displayName: "Paint", startedAt: .distantPast,
+                                  endedAt: nil, windowCount: 1, screenshotCount: 1)
+        }
+        state.detail = .screenshots(oldQuery)
+        state.sessionTimeline = oldTimeline
+        state.selectedSegment = .init(id: UUID(), title: "old", startedAt: .distantPast, endedAt: nextTimeline.startedAt, screenshotCount: 1)
+        state.galleryEntries = [.screenshot(frame)]
+        state.selectedScreenshotIDs = [frame.id]
+        state.preview = FramePreview(frameID: frame.id, item: .file(frame.fileURL))
+        let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {
+            $0.persistenceClient.sessionTimeline = { id in
+                XCTAssertEqual(id, later)
+                return nextTimeline
+            }
+        }
+        await store.send(.sessionListSelectionChanged(.session(id: later))) {
+            $0.detail = .timeline(sessionID: later)
+            $0.sessionTimeline = nil
+            $0.isLoadingTimeline = true
+            $0.selectedSegment = nil
+            $0.galleryEntries = []
+            $0.selectedScreenshotIDs = []
+            $0.preview = nil
+        }
+        await store.receive(.sessionTimelineLoaded(nextTimeline)) {
+            $0.sessionTimeline = nextTimeline
+            $0.isLoadingTimeline = false
+        }
+        await store.send(.sessionTimelineLoaded(oldTimeline))
+        await store.send(.framePageLoaded(query: oldQuery, page: .init(frames: [frame], nextCursor: nil), position: .first))
+        XCTAssertEqual(store.state.sessions, state.sessions)
+        XCTAssertEqual(store.state.sessionListSelection, .session(id: later))
+        XCTAssertNil(store.state.exportSelection)
+    }
+
+    @MainActor
     func testDisappearingWindowFallsBackToSessionInsteadOfAnEmptyDestination() async {
         let session = UUID()
         let query = FrameQuery(scope: .session(id: session))
         var state = ViewerFeature.State()
-        state.frameQuery = FrameQuery(scope: .window(sessionID: session, windowID: UUID()))
+        state.detail = .screenshots(.init(scope: .window(sessionID: session, windowID: UUID())))
         state.selectedScreenshotIDs = [UUID(), UUID()]
         let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {
             $0.persistenceClient.framePage = { requested, _, _ in
@@ -694,7 +766,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
             }
         }
         await store.send(.windowsLoaded(sessionID: session, windows: [])) {
-            $0.frameQuery = query
+            $0.detail = .screenshots(query)
             $0.isLoadingFrames = true
             $0.cadenceSelection = .query(query)
             $0.selectedScreenshotIDs = []

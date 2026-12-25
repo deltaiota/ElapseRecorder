@@ -16,7 +16,7 @@ final class ViewerFeatureScreenshotTests: XCTestCase {
 
     private func gallery(_ records: [ScreenshotRecord]) -> ViewerFeature.State {
         var state = ViewerFeature.State()
-        state.frameQuery = FrameQuery(scope: .session(id: session))
+        state.detail = .screenshots(.init(scope: .session(id: session)))
         state.cadenceSelection = state.frameQuery.map(FrameSelection.query)
         state.apply(.init(frames: records, nextCursor: nil, totalCount: records.count, averageInterval: 1), at: .first)
         return state
@@ -143,25 +143,27 @@ final class ViewerFeatureScreenshotTests: XCTestCase {
 
     func testTimelineAndGalleryCannotEndEachOthersLoadingState() async {
         let id = session
-        let windowID = window
         var state = gallery([])
-        state.isShowingTimeline = true
         state.isLoadingFrames = true
         let store = TestStore(initialState: state) { ViewerFeature() }
         let query = FrameQuery(scope: .session(id: id))
-        await store.send(.appsLoaded([]))
-        await store.send(.windowsLoaded(sessionID: id, windows: []))
-        await store.send(.timelineFailed(sessionID: UUID(), message: "Out of date"))
-        await store.send(.timelineFailed(sessionID: id, message: "Unreadable timeline")) {
-            $0.isShowingTimeline = false
-            $0.errorMessage = "Unreadable timeline"
-        }
+        await store.send(.timelineFailed(sessionID: id, message: "Unreadable timeline"))
         XCTAssertTrue(store.state.isLoadingFrames)
-        let stale = FrameQuery(scope: .window(sessionID: id, windowID: windowID))
-        await store.send(.framePageFailed(query: stale, message: "Out of date"))
         await store.send(.framePageFailed(query: query, message: "Missing frame")) {
             $0.isLoadingFrames = false
             $0.errorMessage = "Missing frame"
         }
+
+        var timeline = ViewerFeature.State()
+        timeline.detail = .timeline(sessionID: id)
+        timeline.isLoadingTimeline = true
+        let loading = TestStore(initialState: timeline) { ViewerFeature() }
+        await loading.send(.framePageFailed(query: query, message: "Late frame"))
+        await loading.send(.timelineFailed(sessionID: UUID(), message: "Out of date"))
+        await loading.send(.timelineFailed(sessionID: id, message: "Unreadable timeline")) {
+            $0.isLoadingTimeline = false
+            $0.errorMessage = "Unreadable timeline"
+        }
+        XCTAssertEqual(loading.state.selectedSessionID, id)
     }
 }

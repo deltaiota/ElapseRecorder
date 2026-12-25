@@ -10,10 +10,9 @@ struct ViewerFeature: Reducer {
         var isLoadingSessions = false
         var windows: [WindowCaptureSummary] = []
         var sessionTimeline: SessionTimeline?
-        var isShowingTimeline = false
+        var isLoadingTimeline = false
+        var detail: Detail?
         var galleryEntries: [CaptureTimelineEntry] = []
-        /// The complete frame scope currently represented by the bounded presentation page.
-        var frameQuery: FrameQuery?
         var nextFramePage: FramePagePosition?
         var jumpToLatestTrigger = 0
         var frameTotalCount = 0
@@ -33,6 +32,16 @@ struct ViewerFeature: Reducer {
         var isMediaBusy: Bool { export.phase != nil || storage.operation != nil }
         var errorMessage: String?
 
+        enum Detail: Equatable {
+            case timeline(sessionID: UUID)
+            case screenshots(FrameQuery)
+        }
+
+        var frameQuery: FrameQuery? {
+            guard case let .screenshots(query) = detail else { return nil }
+            return query
+        }
+
         enum SessionListSelection: Hashable {
             case flat
             case session(id: UUID)
@@ -43,9 +52,10 @@ struct ViewerFeature: Reducer {
             case window(id: UUID)
         }
 
-        /// Changing window or title filters must not push another page onto the stack.
+        /// A window or title filter changes only the third column, never the selected session.
         var sessionListSelection: SessionListSelection? {
-            switch frameQuery?.scope {
+            if case let .timeline(id) = detail { return .session(id: id) }
+            return switch frameQuery?.scope {
             case .app: .flat
             case let .session(id), let .window(id, _): .session(id: id)
             case nil: nil
@@ -63,7 +73,7 @@ struct ViewerFeature: Reducer {
         }
 
         var windowPickerSelection: WindowPickerSelection? {
-            guard selectedSessionID != nil else { return nil }
+            guard frameQuery != nil, selectedSessionID != nil else { return nil }
             return selectedWindowID.map { .window(id: $0) } ?? .session
         }
     }
@@ -77,7 +87,7 @@ struct ViewerFeature: Reducer {
         case sessionsLoaded(bundleIdentifier: String, sessions: [CaptureSessionSummary], refreshing: UUID?)
         case sessionsFailed(bundleIdentifier: String, message: String)
         case windowsLoaded(sessionID: UUID, windows: [WindowCaptureSummary])
-        case timelinePresentationChanged(Bool)
+        case backToTimeline
         case sessionTimelineLoaded(SessionTimeline)
         case timelineFailed(sessionID: UUID, message: String)
         case windowSegmentSelected(windowID: UUID, segment: WindowTitleSegment)

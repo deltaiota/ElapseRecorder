@@ -17,22 +17,26 @@ extension ViewerFeature {
         return .merge(effects)
     }
 
-    func selectGallery(_ selection: State.SessionListSelection?, state: inout State) -> Effect<Action> {
+    func selectSessionListItem(_ selection: State.SessionListSelection?, state: inout State) -> Effect<Action> {
         guard selection != state.sessionListSelection, state.export.phase == nil else { return .none }
-        state.clearSessionSelection()
         switch selection {
         case .flat:
             guard let app = state.selectedBundleIdentifier else { return .none }
-            return beginFrameQuery(.init(scope: .app(bundleIdentifier: app)), state: &state)
+            let query = FrameQuery(scope: .app(bundleIdentifier: app))
+            state.setDetail(.screenshots(query))
+            return loadFramePage(query: query, position: .first)
         case let .session(id):
-            // The first page does not depend on the window list or title history.
-            return .merge(
-                beginFrameQuery(.init(scope: .session(id: id)), state: &state),
-                loadWindows(sessionID: id)
-            )
+            return showTimeline(sessionID: id, state: &state)
         case nil:
+            state.setDetail(nil)
             return .none
         }
+    }
+
+    func showTimeline(sessionID: UUID, state: inout State) -> Effect<Action> {
+        state.setDetail(.timeline(sessionID: sessionID))
+        guard state.sessionTimeline == nil else { return .none }
+        return loadTimelineGraph(sessionID: sessionID, state: &state)
     }
 
     func selectWindow(
@@ -41,9 +45,7 @@ extension ViewerFeature {
         state: inout State
     ) -> Effect<Action> {
         guard let sessionID = state.selectedSessionID else { return .none }
-        state.selectedSegment = segment
-        state.galleryEntries = []
-        state.clearScreenshotSelection()
+        let openingGallery = state.frameQuery == nil
         let scope = windowID.map { FrameQuery.Scope.window(sessionID: sessionID, windowID: $0) }
             ?? .session(id: sessionID)
         let query = FrameQuery(
@@ -51,15 +53,9 @@ extension ViewerFeature {
             capturedAt: segment.map { $0.startedAt ... $0.endedAt },
             includesEnd: segment?.includesEnd ?? true
         )
-        return beginFrameQuery(query, state: &state)
-    }
-
-    func beginFrameQuery(_ query: FrameQuery, state: inout State) -> Effect<Action> {
-        state.clearFramePage()
-        state.frameQuery = query
-        state.isLoadingFrames = true
-        state.cadenceSelection = .query(query)
-        return loadFramePage(query: query, position: .first)
+        state.setDetail(.screenshots(query), segment: segment)
+        let page = loadFramePage(query: query, position: .first)
+        return openingGallery ? .merge(page, loadWindows(sessionID: sessionID)) : page
     }
 
     func loadFramePage(query: FrameQuery, position: FramePagePosition) -> Effect<Action> {
@@ -123,8 +119,9 @@ extension ViewerFeature {
         .cancellable(id: CancelID.windows, cancelInFlight: true)
     }
 
-    func loadTimelineGraph(sessionID: UUID) -> Effect<Action> {
-        .run { send in
+    func loadTimelineGraph(sessionID: UUID, state: inout State) -> Effect<Action> {
+        state.isLoadingTimeline = true
+        return .run { send in
             do {
                 let timeline = try await persistence.sessionTimeline(sessionID)
                 await send(.sessionTimelineLoaded(timeline))

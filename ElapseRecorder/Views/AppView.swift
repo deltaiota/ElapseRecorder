@@ -33,12 +33,17 @@ struct AppView: View {
                 }
                 .padding(12)
             }
-            .frame(width: 230)
+            .frame(width: LibraryLayout.sidebarWidth)
             .focusSection()
             .luminareBackground()
 
             ViewerView(store: viewer, captureConfiguration: configuration, actions: actions)
                 .id(viewer.selectedBundleIdentifier)
+                .frame(width: LibraryLayout.sessionsWidth)
+                .focusSection()
+
+            DetailPaneView(store: viewer)
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .focusSection()
         }
         .environment(presentation)
@@ -377,5 +382,5 @@ struct AppView: View {
             AppFeature()
         }, presentation: LibraryPresentation())
     }
-    .frame(width: 860, height: 660)
+    .frame(width: LibraryLayout.defaultSize.width, height: LibraryLayout.defaultSize.height)
 }

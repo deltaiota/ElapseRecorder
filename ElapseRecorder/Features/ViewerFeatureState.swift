@@ -41,31 +41,27 @@ extension ViewerFeature.State {
         selectedBundleIdentifier = nil
         sessions = []
         isLoadingSessions = false
-        clearSessionSelection()
+        setDetail(nil)
     }
 
-    mutating func clearSessionSelection() {
-        selectedSegment = nil
-        clearScreenshotSelection()
-        windows = []
-        dismissTimeline()
+    mutating func setDetail(_ detail: Detail?, segment: WindowTitleSegment? = nil) {
+        let previousSession = selectedSessionID
+        self.detail = detail
+        if selectedSessionID != previousSession { sessionTimeline = nil }
+        if frameQuery == nil || selectedSessionID == nil { windows = [] }
+        isLoadingTimeline = false
+        selectedSegment = segment
         galleryEntries = []
-        clearFramePage()
-    }
-
-    mutating func dismissTimeline() {
-        isShowingTimeline = false
-        sessionTimeline = nil
-    }
-
-    mutating func clearFramePage() {
-        frameQuery = nil
         nextFramePage = nil
         frameTotalCount = 0
         scopeAverageInterval = nil
-        isLoadingFrames = false
-        averageScreenshotInterval = nil
-        cadenceSelection = nil
+        isLoadingFrames = frameQuery != nil
+        clearScreenshotSelection()
+    }
+
+    func isNewWindow(_ id: UUID) -> Bool {
+        if frameQuery != nil { return !windows.contains { $0.id == id } }
+        return sessionTimeline?.lanes.contains { $0.windowID == id } == false
     }
 
     /// Applies one persisted capture without re-querying and copying the full library. This path
@@ -129,9 +125,8 @@ extension ViewerFeature.State {
     mutating func recordCaptureUnavailable(_ record: CaptureUnavailableRecord) {
         guard selectedSessionID == record.sessionID else { return }
 
-        let entry = CaptureTimelineEntry.unavailable(record)
-        if selectedSegment == nil {
-            Self.upsert(entry, in: &galleryEntries)
+        if frameQuery != nil, selectedSegment == nil {
+            Self.upsert(.unavailable(record), in: &galleryEntries)
         }
         if var timeline = sessionTimeline, timeline.sessionID == record.sessionID {
             if let index = timeline.unavailableSpans.lastIndex(where: { $0.startedAt == record.startedAt }) {

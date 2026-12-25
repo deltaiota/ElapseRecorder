@@ -3,7 +3,7 @@ import SwiftUI
 @Observable
 final class LibraryPresentation {
     enum Dialog { case storage, whitelist }
-    enum Column { case apps, sessions, screenshots }
+    enum Column { case apps, sessions, timeline, screenshots }
 
     @ObservationIgnored var focusedColumn: Column? {
         didSet {
@@ -13,12 +13,27 @@ final class LibraryPresentation {
 
     private(set) var focusRequest: Column?
 
-    /// Tab and Shift-Tab cycle between the sidebar and the one visible list.
-    func moveFocus(in viewer: ViewerFeature.State) -> Bool {
-        let gallery = viewer.frameQuery != nil
-        guard gallery ? !viewer.galleryEntries.isEmpty : !viewer.sessions.isEmpty else { return false }
-        focusRequest = focusedColumn == .apps ? (gallery ? .screenshots : .sessions) : .apps
+    func moveFocus(in viewer: ViewerFeature.State, backwards: Bool = false) -> Bool {
+        guard !viewer.sessions.isEmpty else { return false }
+        let detail = detailColumn(in: viewer)
+        focusRequest = switch focusedColumn {
+        case .apps: backwards ? detail ?? .sessions : .sessions
+        case .sessions: backwards ? .apps : detail ?? .apps
+        case .timeline, .screenshots: backwards ? .sessions : .apps
+        case nil: backwards ? detail ?? .sessions : .apps
+        }
         return true
+    }
+
+    func focusDetail(in viewer: ViewerFeature.State) -> Bool {
+        guard let detail = detailColumn(in: viewer) else { return false }
+        focusRequest = detail
+        return true
+    }
+
+    private func detailColumn(in viewer: ViewerFeature.State) -> Column? {
+        if viewer.frameQuery != nil { return viewer.galleryEntries.isEmpty ? nil : .screenshots }
+        return viewer.sessionTimeline?.lanes.isEmpty == false ? .timeline : nil
     }
 
     var dialog: Dialog?

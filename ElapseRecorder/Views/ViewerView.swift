@@ -9,23 +9,8 @@ struct ViewerView: View {
     var actions = Actions()
 
     var body: some View {
-        let destination = Binding {
-            store.sessionListSelection
-        } set: { selection in
-            store.send(.sessionListSelectionChanged(selection))
-        }
-        NavigationStack {
-            sessions
-                .navigationDestination(item: destination) { _ in
-                    DetailPaneView(store: store, onRefresh: actions.refresh)
-                        .navigationBarBackButtonHidden()
-                }
-        }
-    }
-
-    private var sessions: some View {
         let context = selectedAppContext
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             LuminarePane {
                 SessionListColumn(store: store, captureConfiguration: captureConfiguration)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -102,7 +87,7 @@ struct ViewerView: View {
     }
 }
 
-struct LibraryRefreshButton: View {
+private struct LibraryRefreshButton: View {
     let action: () -> Void
     @State private var refreshTrigger = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -214,5 +199,5 @@ extension ViewerView {
             ViewerFeature()
         })
     }
-    .frame(width: 630, height: 660)
+    .frame(width: LibraryLayout.sessionsWidth, height: LibraryLayout.defaultSize.height)
 }

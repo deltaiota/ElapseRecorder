@@ -15,6 +15,7 @@ struct TimelineGraphView: View {
     private let tracks: [TimelineEvent.Track]
     private let store: StoreOf<ViewerFeature>
     @FocusState private var isFocused: Bool
+    @State private var cursorID: TimelineEvent.RowID?
 
     init(timeline: SessionTimeline, store: StoreOf<ViewerFeature>) {
         events = TimelineEvent.events(in: timeline)
@@ -29,34 +30,62 @@ struct TimelineGraphView: View {
                 description: Text("This session has no recorded windows yet.")
             )
         } else {
-            let selected = selectedRow
-            LuminareSection {
-                LibraryList(items: events, selection: selected, onSelect: select) { event in
-                    event.windowID != nil
-                } row: { event in
-                    TimelineEventRow(event: event, tracks: tracks, isSelected: event.id == selected) { id in
-                        store.send(.windowPickerSelectionChanged(.window(id: id)))
+            GeometryReader { viewport in
+                LuminareSection {
+                    LibraryList(items: events, selection: cursorID) { event in
+                        cursorID = event?.id
+                    } isSelectable: { event in
+                        event.windowID != nil
+                    } row: { event in
+                        timelineRow(event)
+                    }
+                    .focused($isFocused)
+                    .libraryFocus(.timeline, focused: isFocused) { isFocused = true }
+                    .onKeyPress(keys: [.return, .rightArrow], phases: .down) { key in
+                        guard key.modifiers.isDisjoint(with: [.shift, .control, .option, .command]),
+                              let event = events.first(where: { $0.id == cursorID }) else { return .ignored }
+                        open(event)
+                        return .handled
                     }
                 }
-                .focused($isFocused)
-                .onAppear { isFocused = true }
+                .luminareListFixedHeight(until: max(0, viewport.size.height - 2))
             }
-            .luminareListFixedHeight(until: 360)
-            .padding(12)
+            .padding(16)
         }
     }
 
-    private var selectedRow: TimelineEvent.RowID? {
-        guard let windowID = store.selectedWindowID else { return nil }
-        if let segment = store.selectedSegment { return .segment(windowID: windowID, segmentID: segment.id) }
-        return .window(windowID)
+    @ViewBuilder
+    private func timelineRow(_ event: TimelineEvent) -> some View {
+        let label = TimelineEventRow(event: event, tracks: tracks, isSelected: event.id == cursorID)
+        if event.windowID != nil {
+            HStack(spacing: 0) {
+                Button { open(event) } label: { label }
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                if case let .segment(id, number, _) = event.kind {
+                    Button("Window \(number)") {
+                        cursorID = event.id
+                        store.send(.windowPickerSelectionChanged(.window(id: id)))
+                    }
+                    .font(.caption)
+                    .buttonStyle(.link)
+                    .fixedSize()
+                    .padding(.trailing, 12)
+                    .accessibilityLabel("Open Window \(number)")
+                    .help("Open Window \(number)")
+                }
+            }
+        } else {
+            label
+        }
     }
 
-    private func select(_ event: TimelineEvent?) {
-        switch event?.kind {
+    private func open(_ event: TimelineEvent) {
+        cursorID = event.id
+        switch event.kind {
         case let .segment(id, _, segment): store.send(.windowSegmentSelected(windowID: id, segment: segment))
         case let .window(id, _, _, _, _): store.send(.windowPickerSelectionChanged(.window(id: id)))
-        case .gap, .sessionEnd, nil: break
+        case .gap, .sessionEnd: break
         }
     }
 }
@@ -65,7 +94,6 @@ private struct TimelineEventRow: View {
     let event: TimelineEvent
     let tracks: [TimelineEvent.Track]
     let isSelected: Bool
-    let openWindow: (UUID) -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -75,19 +103,10 @@ private struct TimelineEventRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 switch event.kind {
-                case let .segment(windowID, number, segment):
-                    HStack(spacing: 6) {
-                        Text(segment.displayTitle)
-                            .truncationMode(.middle)
-                            .help(segment.displayTitle)
-                        Spacer(minLength: 0)
-                        Button("Window \(number)") { openWindow(windowID) }
-                            .font(.caption)
-                            .buttonStyle(.link)
-                            .fixedSize()
-                            .accessibilityLabel("Open Window \(number)")
-                            .help("Open Window \(number)")
-                    }
+                case let .segment(_, _, segment):
+                    Text(segment.displayTitle)
+                        .truncationMode(.middle)
+                        .help(segment.displayTitle)
                     metadata(duration: segment.endedAt.timeIntervalSince(segment.startedAt), count: segment.screenshotCount)
                 case let .window(_, number, start, end, count):
                     Text("Window \(number)")
@@ -274,5 +293,5 @@ private struct TimelineTrackStrip: View, Equatable {
         ),
         store: Store(initialState: ViewerFeature.State()) { ViewerFeature() }
     )
-    .frame(width: 288, height: 620)
+    .frame(width: 600, height: 620)
 }

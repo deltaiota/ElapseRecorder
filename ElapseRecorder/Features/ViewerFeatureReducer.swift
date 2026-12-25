@@ -46,17 +46,17 @@ extension ViewerFeature {
                 if let selectedSessionID = state.selectedSessionID,
                    !sessions.contains(where: { $0.id == selectedSessionID })
                 {
-                    state.clearSessionSelection()
+                    state.setDetail(nil)
                 }
                 state.isLoadingSessions = false
                 guard let refreshing, state.selectedSessionID == refreshing else { return .none }
-                var effects = [loadWindows(sessionID: refreshing)]
-                if state.isShowingTimeline { effects.append(loadTimelineGraph(sessionID: refreshing)) }
-                if let query = state.frameQuery { effects.append(loadFramePage(query: query, position: .first)) }
-                return .merge(effects)
+                guard let query = state.frameQuery else { return loadTimelineGraph(sessionID: refreshing, state: &state) }
+                // Reload changed title history only if the user returns to the timeline.
+                state.sessionTimeline = nil
+                return .merge(loadWindows(sessionID: refreshing), loadFramePage(query: query, position: .first))
 
             case let .windowsLoaded(sessionID, windows):
-                guard state.selectedSessionID == sessionID else { return .none }
+                guard state.frameQuery != nil, state.selectedSessionID == sessionID else { return .none }
                 state.windows = windows
                 if let selectedWindowID = state.selectedWindowID,
                    !windows.contains(where: { $0.id == selectedWindowID })
@@ -65,33 +65,27 @@ extension ViewerFeature {
                 }
                 return .none
 
-            case let .timelinePresentationChanged(presented):
-                guard presented != state.isShowingTimeline, let id = state.selectedSessionID else { return .none }
-                guard presented else {
-                    state.dismissTimeline()
-                    return .none
-                }
-                state.isShowingTimeline = true
-                return loadTimelineGraph(sessionID: id)
+            case .backToTimeline:
+                guard let id = state.selectedSessionID, state.frameQuery != nil, state.export.phase == nil else { return .none }
+                return showTimeline(sessionID: id, state: &state)
 
             case let .timelineFailed(sessionID, message):
-                guard state.isShowingTimeline, state.selectedSessionID == sessionID else { return .none }
-                state.dismissTimeline()
+                guard state.detail == .timeline(sessionID: sessionID) else { return .none }
+                state.isLoadingTimeline = false
                 state.errorMessage = message
                 return .none
 
             case let .sessionTimelineLoaded(timeline):
-                guard state.isShowingTimeline, state.selectedSessionID == timeline.sessionID else { return .none }
+                guard state.detail == .timeline(sessionID: timeline.sessionID) else { return .none }
+                state.isLoadingTimeline = false
                 state.sessionTimeline = timeline
                 return .none
 
             case let .windowSegmentSelected(windowID, segment):
-                state.dismissTimeline()
                 guard state.selectedWindowID != windowID || state.selectedSegment != segment else { return .none }
                 return selectWindow(windowID, segment: segment, state: &state)
 
             case let .windowPickerSelectionChanged(selection):
-                state.dismissTimeline()
                 guard selection != state.windowPickerSelection || state.selectedSegment != nil else { return .none }
                 switch selection {
                 case .session:
@@ -101,7 +95,7 @@ extension ViewerFeature {
                 }
 
             case let .sessionListSelectionChanged(selection):
-                return selectGallery(selection, state: &state)
+                return selectSessionListItem(selection, state: &state)
 
             case let .framePageLoaded(query, page, position):
                 guard state.frameQuery == query,
@@ -144,8 +138,7 @@ extension ViewerFeature {
             case let .captureScreenshotRecorded(record, bundleIdentifier):
                 let requiresStructuralRefresh = state.selectedBundleIdentifier == bundleIdentifier
                     && (!state.sessions.contains { $0.id == record.sessionID }
-                        || (state.selectedSessionID == record.sessionID
-                            && !state.windows.contains { $0.id == record.windowID }))
+                        || (state.selectedSessionID == record.sessionID && state.isNewWindow(record.windowID)))
                 let updatedSummary = state.recordCapturedScreenshot(record, bundleIdentifier: bundleIdentifier)
                 if requiresStructuralRefresh { return .send(.refresh) }
                 // Empty sessions are hidden at open. The first committed frame makes a new app
@@ -245,7 +238,7 @@ extension ViewerFeature {
                 return storage.start(request, state: &state.storage).map { .storage($0) }
 
             case let .storage(.delegate(.sessionDeleted(id))):
-                if state.selectedSessionID == id { state.clearSessionSelection() }
+                if state.selectedSessionID == id { state.setDetail(nil) }
                 return refresh(state)
 
             case .storage(.delegate(.capturesMoved)):
@@ -275,12 +268,15 @@ extension ViewerFeature {
         }
         .onChange(of: \.frameQuery) { _, query in
             Reduce { _, _ in
-                guard query == nil else { return .none }
-                return .merge(.cancel(id: CancelID.page), .cancel(id: CancelID.windows), .cancel(id: CancelID.cadence))
+                switch query?.scope {
+                case nil: return .merge(.cancel(id: CancelID.page), .cancel(id: CancelID.windows), .cancel(id: CancelID.cadence))
+                case .app: return .merge(.cancel(id: CancelID.windows), .cancel(id: CancelID.cadence))
+                case .session, .window: return .cancel(id: CancelID.cadence)
+                }
             }
         }
-        .onChange(of: \.isShowingTimeline) { wasOpen, _ in
-            Reduce { _, _ in wasOpen ? .cancel(id: CancelID.timeline) : .none }
+        .onChange(of: \.isLoadingTimeline) { wasLoading, _ in
+            Reduce { _, _ in wasLoading ? .cancel(id: CancelID.timeline) : .none }
         }
         .onChange(of: \.isPreviewing) { wasOpen, _ in
             Reduce { _, _ in wasOpen ? .cancel(id: CancelID.preview) : .none }

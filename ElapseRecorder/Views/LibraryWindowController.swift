@@ -68,10 +68,11 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
         if event.window === window, presentation.isShowingDialog || viewer.export.status != nil { return true }
         if event.window === window, event.type == .keyDown, event.charactersIgnoringModifiers == "\t" || event.charactersIgnoringModifiers == "\u{19}",
            event.modifierFlags.isDisjoint(with: [.command, .option, .control]),
-           viewer.export.phase == nil, !viewer.isShowingTimeline, window?.attachedSheet == nil,
+           viewer.export.phase == nil, window?.attachedSheet == nil,
            !(window?.firstResponder is NSText), presentation.focusedColumn != nil || window?.firstResponder === window
         {
-            return presentation.moveFocus(in: viewer.state)
+            let backwards = event.modifierFlags.contains(.shift) || event.charactersIgnoringModifiers == "\u{19}"
+            return presentation.moveFocus(in: viewer.state, backwards: backwards)
         }
         guard event.type == .keyDown, event.window is QLPreviewPanel, viewer.isPreviewing,
               event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) else { return false }
@@ -86,8 +87,8 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
 
     private func fitWindowToScreen() {
         guard let window, !window.styleMask.contains(.fullScreen), let bounds = window.screen?.visibleFrame else { return }
-        window.contentMinSize = LibraryLayout.minimumSize(in: bounds.size)
         let frame = LibraryLayout.fittedFrame(window.frame, in: bounds)
+        window.contentMinSize = LibraryLayout.minimumSize(in: bounds.size)
         if frame != window.frame { window.setFrame(frame, display: true) }
     }
 
@@ -107,15 +108,18 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
 }
 
 enum LibraryLayout {
-    static let defaultSize = CGSize(width: 860, height: 660)
+    static let sidebarWidth: CGFloat = 230
+    static let sessionsWidth: CGFloat = 320
+    static let defaultSize = CGSize(width: sidebarWidth + sessionsWidth + 630, height: 660)
 
     static func minimumSize(in screen: CGSize) -> CGSize {
-        CGSize(width: min(600, screen.width), height: min(460, screen.height))
+        CGSize(width: min(sidebarWidth + sessionsWidth + 370, screen.width), height: min(460, screen.height))
     }
 
     static func fittedFrame(_ proposed: CGRect, in screen: CGRect) -> CGRect {
         let minimum = minimumSize(in: screen.size)
-        let width = min(screen.width, max(minimum.width, proposed.width))
+        // A saved two-column frame can be too narrow to restore a useful third column.
+        let width = min(screen.width, proposed.width < minimum.width ? defaultSize.width : proposed.width)
         let height = min(screen.height, max(minimum.height, proposed.height))
         return CGRect(
             x: max(screen.minX, min(proposed.minX, screen.maxX - width)),

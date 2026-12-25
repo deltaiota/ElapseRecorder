@@ -20,7 +20,7 @@ final class ViewerFeatureExportTests: XCTestCase {
         }
         let frozen = FrameQuery(scope: query.scope, through: records.last.map(FrameCursor.init(frame:)))
         var state = ViewerFeature.State()
-        state.frameQuery = query
+        state.detail = .screenshots(query)
         state.frameTotalCount = records.count
         var persistence = PersistenceClient.unimplemented
         persistence.frameQuerySnapshot = { requested in
@@ -172,7 +172,7 @@ final class ViewerFeatureExportTests: XCTestCase {
     func testCancelWhileReadingSnapshotDoesNotPresentPanel() async {
         let started = expectation(description: "Reading the full session")
         var initial = ViewerFeature.State()
-        initial.frameQuery = FrameQuery(scope: .session(id: UUID()))
+        initial.detail = .screenshots(.init(scope: .session(id: UUID())))
         initial.frameTotalCount = 2
         let store = TestStore(initialState: initial) { ViewerFeature() } withDependencies: {
             $0.fileRevealClient.reveal = { _ in XCTFail("Cancelling preparation revealed a file") }
@@ -249,7 +249,7 @@ final class ViewerFeatureExportTests: XCTestCase {
     @MainActor
     func testExportDoesNotReadWhileMovingOrPresentForAnEmptySnapshot() async {
         var state = ViewerFeature.State()
-        state.frameQuery = FrameQuery(scope: .app(bundleIdentifier: "editor"))
+        state.detail = .screenshots(.init(scope: .app(bundleIdentifier: "editor")))
         state.frameTotalCount = 1
         state.storage.operation = .movingCaptures(0.5)
         let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {

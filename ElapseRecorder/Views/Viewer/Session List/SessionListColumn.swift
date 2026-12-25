@@ -11,8 +11,8 @@ struct SessionListColumn: View {
 
     @State private var collapsedSessionDaySections: [SessionDaySection.ID] = []
     @State private var sessionPendingDeletion: CaptureSessionSummary?
-    @State private var cursorID: UUID?
     @FocusState private var focusedList: UUID?
+    @Environment(LibraryPresentation.self) private var presentation: LibraryPresentation?
     @Environment(\.luminareAnimation) private var animation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -54,7 +54,8 @@ struct SessionListColumn: View {
             Label("All Screenshots", systemSymbol: .photoStack)
         }
         .luminareContentSize(hasFixedHeight: true)
-        .disabled(store.sessions.isEmpty)
+        .disabled(store.sessions.isEmpty || store.sessionListSelection == .flat)
+        .accessibilityAddTraits(store.sessionListSelection == .flat ? .isSelected : [])
     }
 
     private var sessionGroups: some View {
@@ -87,35 +88,24 @@ struct SessionListColumn: View {
             .luminareFormSpacing(4)
             .libraryFocus(.sessions, focused: focusedList != nil) {
                 let visible = days.lazy.filter { !collapsedSessionDaySections.contains($0.day) }
-                let selected = visible.first { $0.sessions.contains { $0.id == cursorID } }
+                let selected = visible.first { $0.sessions.contains { $0.id == store.selectedSessionID } }
                 let target = selected?.sessions.first ?? active.first ?? visible.first?.sessions.first
                 if let id = target?.id {
                     proxy.scrollTo(id)
                     focusedList = id
                 }
             }
-            .onAppear {
-                guard let cursorID else { return }
-                if active.contains(where: { $0.id == cursorID }) {
-                    focusedList = active.first?.id
-                } else {
-                    focusedList = days.first { $0.sessions.contains { $0.id == cursorID } }?.sessions.first?.id
-                }
-            }
             .onKeyPress(keys: [.return, .rightArrow], phases: .down) { key in
-                guard key.modifiers.isDisjoint(with: [.shift, .control, .option, .command]), focusedList != nil, let cursorID,
-                      let session = store.sessions.first(where: { $0.id == cursorID }),
-                      session.endedAt == nil || !collapsedSessionDaySections.contains(Calendar.current.startOfDay(for: session.startedAt))
-                else { return .ignored }
-                open(session)
+                guard key.modifiers.isDisjoint(with: [.shift, .control, .option, .command]), focusedList != nil,
+                      presentation?.focusDetail(in: store.state) == true else { return .ignored }
                 return .handled
             }
             .onKeyPress(keys: [.upArrow, .downArrow]) { key in
                 // Keep a hidden current selection in sequence so collapsing its day still
                 // moves to the nearest visible row rather than jumping to a list edge.
                 let forward = key.key == .downArrow
-                let selected = cursorID
-                var found = selected == nil || !store.sessions.contains { $0.id == selected }
+                let selected = store.selectedSessionID
+                var found = selected == nil
                 for index in 0 ... days.count {
                     let group = forward ? index : days.count - index
                     let sessions = group == 0 ? active : days[group - 1].sessions
@@ -126,7 +116,7 @@ struct SessionListColumn: View {
                     for row in sessions.indices {
                         let next = sessions[forward ? row : sessions.count - 1 - row]
                         if found {
-                            cursorID = next.id
+                            select(next)
                             let groupID = sessions[0].id
                             proxy.scrollTo(groupID)
                             focusedList = groupID
@@ -179,17 +169,16 @@ struct SessionListColumn: View {
     }
 
     private func sessionList(_ sessions: [CaptureSessionSummary]) -> some View {
-        LibraryList(items: sessions, selection: cursorID) { session in
-            cursorID = session?.id
-        } row: { session in
+        LibraryList(items: sessions, selection: store.selectedSessionID, onSelect: select) { session in
             sessionRow(session)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
         }
         .focused($focusedList, equals: sessions[0].id)
     }
 
-    private func open(_ session: CaptureSessionSummary) {
-        cursorID = session.id
-        store.send(.sessionListSelectionChanged(.session(id: session.id)))
+    private func select(_ session: CaptureSessionSummary?) {
+        store.send(.sessionListSelectionChanged(session.map { .session(id: $0.id) }))
     }
 
     @ViewBuilder
@@ -213,27 +202,10 @@ struct SessionListColumn: View {
                 .accessibilityHidden(!status.hasLiveSession)
         }
 
-        // Activating a row drills in. Moving the keyboard cursor alone never loads frames.
-        let button = Button { open(session) } label: {
-            HStack {
-                label
-                Spacer(minLength: 4)
-                Image(systemSymbol: .chevronForward)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .focusable(false)
-
         if session.endedAt == nil {
-            button
+            label
         } else {
-            button
+            label
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) {
                         sessionPendingDeletion = session

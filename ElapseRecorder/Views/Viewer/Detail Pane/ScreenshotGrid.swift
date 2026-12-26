@@ -31,11 +31,14 @@ struct ScreenshotGrid: View {
         let atEnd: Bool
 
         init(_ geometry: ScrollGeometry) {
-            height = geometry.containerSize.height
-            let offset = geometry.contentOffset.y + geometry.contentInsets.top
-            atEnd = offset > 0 && offset + height >= geometry.contentSize.height - 0.5
+            height = geometry.containerSize.height - geometry.contentInsets.bottom
+            let offset = geometry.contentOffset.y
+            atEnd = offset > -geometry.contentInsets.top && offset + height >= geometry.contentSize.height - 0.5
         }
     }
+
+    private static let barHeight: CGFloat = 48
+    private static let barInset: CGFloat = 12
 
     @State private var anchorID: UUID?
     @State private var cursorID: UUID?
@@ -54,25 +57,21 @@ struct ScreenshotGrid: View {
                 forFrameSize: geometry.size, horizontalScrollerClass: nil, verticalScrollerClass: NSScroller.self,
                 borderType: .noBorder, controlSize: .regular, scrollerStyle: scrollerStyle
             )
-            // Resize the viewport only once. Changing a scroll inset and the fixed footer
-            // together can leave AppKit scrolled above the last row when selection clears.
-            VStack(spacing: 0) {
-                grid(width: max(1, viewport.width - 32))
-                    // Only the thumbnails stop at the divider. Export travels across it.
-                    .clipShape(Rectangle().size(geometry.size))
-                if selectedIDs.count > 1 {
-                    selectionBar
-                        .geometryGroup()
-                        .matchedGeometryEffect(id: "export", in: exportNamespace)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .frame(height: 48)
-                        .padding([.horizontal, .bottom], 12)
-                        .animation(reduceMotion ? nil : animation, value: selectedIDs.count)
-                        .animation(reduceMotion ? nil : animation, value: averageInterval)
-                        .transition(ScreenshotExportButton.matchedTransition)
+            // Keep the lazy grid's viewport at the divider, including while Export moves back.
+            grid(width: max(1, viewport.width - 32))
+                .overlay(alignment: .bottom) {
+                    if selectedIDs.count > 1 {
+                        selectionBar
+                            .geometryGroup()
+                            .matchedGeometryEffect(id: "export", in: exportNamespace)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(height: Self.barHeight)
+                            .padding([.horizontal, .bottom], Self.barInset)
+                            .animation(reduceMotion ? nil : animation, value: selectedIDs.count)
+                            .animation(reduceMotion ? nil : animation, value: averageInterval)
+                            .transition(ScreenshotExportButton.matchedTransition)
+                    }
                 }
-            }
-            .frame(width: geometry.size.width)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
             scrollerStyle = NSScroller.preferredScrollerStyle
@@ -96,7 +95,7 @@ struct ScreenshotGrid: View {
                 .frame(maxWidth: .infinity)
                 .id(VerticalEdge.bottom)
             }
-            .scrollClipDisabled(selectedIDs.count > 1)
+            .contentMargins(.bottom, selectedIDs.count > 1 ? Self.barHeight + Self.barInset : 0, for: .scrollContent)
             // A resize can hide the last row. A new page should never pull the reader to its end.
             .onScrollGeometryChange(for: Viewport.self) { Viewport($0) } action: { previous, current in
                 if previous.atEnd, current.height < previous.height {
@@ -106,7 +105,7 @@ struct ScreenshotGrid: View {
             // Lazy cells appear before a jump has positioned the new page. Only the
             // viewport reaching the opposite edge should request another page.
             .onScrollGeometryChange(for: PageBoundary?.self) { geometry in
-                let viewport = geometry.containerSize.height
+                let viewport = geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
                 let height = geometry.contentSize.height
                 guard viewport > 0, height > 0 else { return nil }
                 if height <= viewport { return .fits(height: height) }

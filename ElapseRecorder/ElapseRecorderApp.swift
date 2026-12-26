@@ -57,7 +57,7 @@ struct ElapseRecorderApp: App {
             }
         }
 
-        MenuBarExtra("Elapse Recorder", systemSymbol: .recordCircle) {
+        MenuBarExtra("Elapse Recorder", systemSymbol: .timelapse) {
             MenuBarView(store: store, updater: updaterController.updater)
         }
         .menuBarExtraStyle(.menu)

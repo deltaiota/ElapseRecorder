@@ -20,31 +20,24 @@ struct ScreenshotGridBottomBar: View {
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    navigation
+                    thumbnailTools
                     scopeActions
                 }
-                VStack(spacing: 8) {
+                VStack(alignment: .trailing, spacing: 8) {
+                    thumbnailTools
                     scopeActions
-                    navigation
                 }
             }
             .padding(12)
         }
     }
 
-    private var navigation: some View {
+    private var thumbnailTools: some View {
         HStack(spacing: 12) {
             zoomControls
-            Button(action: onJumpToLatest) {
-                ViewThatFits(in: .horizontal) {
-                    Label("Jump to Latest", systemSymbol: .arrowDownToLine)
-                        .padding(.horizontal, 10)
-                    Image(systemSymbol: .arrowDownToLine).frame(width: 32)
-                }
+            if onExportAll != nil {
+                ScreenshotIntervalLabel(averageInterval: averageInterval)
             }
-            .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
-            .accessibilityLabel("Jump to Latest")
-            .help("Jump to Latest")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -53,8 +46,8 @@ struct ScreenshotGridBottomBar: View {
     private var scopeActions: some View {
         if let onExportAll {
             HStack(spacing: 8) {
-                ScreenshotIntervalLabel(averageInterval: averageInterval)
-                Spacer(minLength: 0)
+                JumpToLatestButton(action: onJumpToLatest)
+                    .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
                 let title = totalCount > 0 ? String(localized: "Export All \(totalCount)…") : String(localized: "Export…")
                 ScreenshotExportButton(title: title, horizontalPadding: 10, action: onExportAll)
                     .buttonStyle(.luminare(tinted: true))
@@ -112,6 +105,24 @@ struct ScreenshotGridBottomBar: View {
                 .opacity(0)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+struct JumpToLatestButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                Label("Jump to Latest", systemSymbol: .arrowDownToLine)
+                    .padding(.horizontal, 10)
+                Image(systemSymbol: .arrowDownToLine)
+                    .frame(width: 32, height: 32)
+                    .contentShape(.rect)
+            }
+        }
+        .accessibilityLabel("Jump to Latest")
+        .help("Jump to Latest")
     }
 }
 

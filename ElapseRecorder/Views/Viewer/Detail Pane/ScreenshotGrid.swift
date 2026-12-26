@@ -9,6 +9,7 @@ struct ScreenshotGrid: View {
     @Binding var selectedIDs: Set<UUID>
     let itemSize: Double
     let jumpToLatestTrigger: Int
+    let onJumpToLatest: () -> Void
     let pagingEdge: VerticalEdge?
     let previewID: UUID?
     let averageInterval: TimeInterval?
@@ -150,12 +151,15 @@ struct ScreenshotGrid: View {
     private var selectionBar: some View {
         let title = String(localized: "Export \(selectedIDs.count) Selected…")
         return LuminareFloatingBar {
+            JumpToLatestButton(action: onJumpToLatest)
+                .frame(width: 32)
+
             VStack(spacing: 1) {
                 ScreenshotExportButton(title: title, action: onExport)
                     .disabled(isExportDisabled)
                 ScreenshotIntervalLabel(averageInterval: averageInterval)
             }
-            .frame(minWidth: 0, maxWidth: 160)
+            .frame(maxWidth: 160, alignment: .leading)
 
             Button {
                 clearSelection()

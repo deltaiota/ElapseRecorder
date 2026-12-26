@@ -149,6 +149,7 @@ struct DetailPaneView: View {
             selectedIDs: $store.selectedScreenshotIDs.sending(\.screenshotSelectionChanged),
             itemSize: gridItemSize.value,
             jumpToLatestTrigger: store.jumpToLatestTrigger,
+            onJumpToLatest: jumpToLatest,
             pagingEdge: store.nextFramePage.map { $0.backwards ? .top : .bottom },
             previewID: store.preview?.frameID,
             averageInterval: store.averageScreenshotInterval,
@@ -166,12 +167,16 @@ struct DetailPaneView: View {
         let exportAll: (() -> Void)? = store.selectedScreenshotIDs.count > 1 ? nil : { exportScreenshots() }
         return ScreenshotGridBottomBar(
             gridItemSize: $gridItemSize,
-            onJumpToLatest: { store.send(.jumpToLatestRequested) },
+            onJumpToLatest: jumpToLatest,
             averageInterval: store.averageScreenshotInterval,
             totalCount: store.frameTotalCount,
             isExportDisabled: exportDisabled,
             onExportAll: exportAll
         )
+    }
+
+    private func jumpToLatest() {
+        store.send(.jumpToLatestRequested)
     }
 
     private func exportScreenshots() {

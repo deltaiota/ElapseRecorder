@@ -23,15 +23,14 @@ struct ScreenshotGridBottomBar: View {
                 thumbnailTools
                 scopeActions
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, onExportAll == nil ? 8 : 12)
+            .padding(12)
         }
     }
 
     private var thumbnailTools: some View {
         HStack(spacing: 12) {
             zoomControls
-            if onExportAll != nil {
+            if onExportAll != nil, let averageInterval {
                 ScreenshotIntervalLabel(averageInterval: averageInterval)
             }
         }
@@ -43,7 +42,7 @@ struct ScreenshotGridBottomBar: View {
                 .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
             if let onExportAll {
                 let title = totalCount > 0 ? String(localized: "Export All \(totalCount)…") : String(localized: "Export…")
-                ScreenshotExportButton(title: title, horizontalPadding: 10, action: onExportAll)
+                ScreenshotExportButton(title: title, action: onExportAll)
                     .buttonStyle(.luminare(tinted: true))
                     .matchedGeometryEffect(id: "export", in: exportNamespace)
                     .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
@@ -154,34 +153,36 @@ private struct JumpToLatestButton: View {
     }
 }
 
-struct ScreenshotIntervalLabel: View {
-    let averageInterval: TimeInterval?
+private struct ScreenshotIntervalLabel: View {
+    let averageInterval: TimeInterval
+
+    var duration: Text {
+        Text(Duration.seconds(averageInterval).formatted(.units(allowed: [.milliseconds, .seconds])))
+    }
 
     var body: some View {
-        if let averageInterval {
-            let value = HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(averageInterval, format: .number.precision(.fractionLength(2)))
-                    .monospacedDigit()
-                Text("s", comment: "Time unit suffix for seconds")
-            }
-            Label {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) {
-                        Text("Average interval")
-                        value
-                    }
-                    value.fixedSize()
-                }
-            } icon: {
-                Image(systemSymbol: .timer)
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .accessibilityLabel("Average interval")
-            .accessibilityValue(Text(Duration.seconds(averageInterval).formatted(.units(allowed: [.milliseconds, .seconds]))))
-            .help("Calculated from original capture timestamps and preserved after compaction.")
+        let value = HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(averageInterval, format: .number.precision(.fractionLength(2)))
+                .monospacedDigit()
+            Text("s", comment: "Time unit suffix for seconds")
         }
+        Label {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    Text("Average interval")
+                    value
+                }
+                value.fixedSize()
+            }
+        } icon: {
+            Image(systemSymbol: .timer)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .accessibilityLabel("Average interval")
+        .accessibilityValue(duration)
+        .help("Calculated from original capture timestamps and preserved after compaction.")
     }
 }
 
@@ -190,19 +191,27 @@ struct ScreenshotExportButton: View {
     static let matchedTransition = AnyTransition.asymmetric(insertion: .identity, removal: .opacity.animation(nil))
 
     let title: String
-    var horizontalPadding: CGFloat = 0
+    var averageInterval: TimeInterval?
     let action: () -> Void
 
     var body: some View {
+        let interval = averageInterval.map(ScreenshotIntervalLabel.init)
+        let text = VStack(alignment: .leading, spacing: 1) {
+            Text(title).lineLimit(1).minimumScaleFactor(0.8)
+            if let interval {
+                interval.labelStyle(.titleOnly).accessibilityHidden(true)
+            }
+        }
         Button(action: action) {
             ViewThatFits(in: .horizontal) {
-                Label(title, systemSymbol: .squareAndArrowUp)
-                Text(title).lineLimit(1).minimumScaleFactor(0.8)
+                Label { text } icon: { Image(systemSymbol: .squareAndArrowUp) }
+                text
             }
-            .padding(.horizontal, horizontalPadding)
+            .padding(.horizontal, 10)
         }
         .keyboardShortcut("e", modifiers: [.command, .shift])
         .accessibilityLabel(title)
+        .accessibilityCustomContent(AccessibilityCustomContentKey("Average interval"), interval?.duration, importance: .high)
         .help(title)
     }
 }

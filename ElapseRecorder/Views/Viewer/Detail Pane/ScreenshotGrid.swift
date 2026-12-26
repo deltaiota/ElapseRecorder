@@ -61,6 +61,7 @@ struct ScreenshotGrid: View {
                 if selectedIDs.count > 1 {
                     selectionBar
                         .matchedGeometryEffect(id: "export", in: exportNamespace)
+                        .frame(height: 48)
                         .padding([.horizontal, .bottom], 12)
                         .transition(ScreenshotExportButton.matchedTransition)
                 }
@@ -154,25 +155,36 @@ struct ScreenshotGrid: View {
 
     private var selectionBar: some View {
         let title = String(localized: "Export \(selectedIDs.count) Selected…")
-        return LuminareFloatingBar {
-            VStack(spacing: 1) {
-                ScreenshotExportButton(title: title, action: onExport)
-                    .disabled(isExportDisabled)
-                ScreenshotIntervalLabel(averageInterval: averageInterval)
-            }
-            .frame(maxWidth: 160)
+        return HStack(spacing: 0) {
+            ScreenshotExportButton(title: title, averageInterval: averageInterval, action: onExport)
+                .foregroundStyle(Color.primary)
+                .disabled(isExportDisabled)
 
             Button {
                 clearSelection()
                 isFocused = true
             } label: {
-                // Keep the hit target and bar height stable as the interval loads.
                 Image(systemSymbol: .xmark)
-                    .frame(width: 32, height: 32)
-                    .contentShape(.rect)
+                    .foregroundStyle(.secondary)
             }
             .accessibilityLabel("Clear Selection")
             .help("Clear Selection")
+            .frame(width: 48)
+            .overlay(alignment: .leading) {
+                Divider()
+                    .frame(height: 24)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: 236)
+        .buttonStyle(SelectionActionStyle())
+        .accessibilityElement(children: .contain)
+        .background {
+            // Let the two buttons own the entire capsule, including the bar's usual padding.
+            LuminareFloatingBar { Color.clear }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 
@@ -309,6 +321,25 @@ struct ScreenshotGrid: View {
             anchorID = record.id
         }
         cursorID = record.id
+    }
+}
+
+private struct SelectionActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(.rect)
+            .background {
+                if isEnabled, isHovering || configuration.isPressed {
+                    Capsule().inset(by: 4)
+                        .fill(.primary.opacity(configuration.isPressed ? 0.14 : 0.08))
+                }
+            }
+            .onHover { isHovering = $0 }
+            .opacity(isEnabled ? 1 : 0.5)
     }
 }
 

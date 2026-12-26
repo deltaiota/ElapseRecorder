@@ -99,6 +99,56 @@ final class GRDBPersistenceTimelineTests: GRDBPersistenceTestCase {
         }
     }
 
+    func testContinuousZoomChangesExportTogetherWithoutCrossingDocumentsOrWindows() async throws {
+        let client = try temporaryClient()
+        let start = Date(timeIntervalSince1970: 100)
+        let session = CaptureSession(id: UUID(), bundleIdentifier: "com.canva.affinity", displayName: "Affinity",
+                                     processIdentifier: 7, startedAt: start)
+        try await client.openSession(session)
+        let changes = [
+            (0, "Affinity - Poster @ 25%"), (1, "Affinity - Poster @ 66.7%"),
+            (3, "Affinity - Poster @ 90% [正在加载 40%]"), (4, "Affinity - Poster @ 90%（正在加载 2 个文档）"),
+            (5, "Affinity - Cover @ 90%"), (6, "Affinity - Poster @ 100%"), (7, "Affinity - Poster @ 75,5%"),
+        ].map { offset, title in
+            WindowTitleObservation(id: UUID(), title: title, observedAt: start.addingTimeInterval(Double(offset)))
+        }
+        let window = MonitoredWindow(id: UUID(), sessionID: session.id, systemWindowID: 1, displayNumber: 1,
+                                     label: changes[0].title, firstSeenAt: start, lastSeenAt: start.addingTimeInterval(7), titleHistory: changes)
+        try await client.upsertWindow(window)
+        let other = MonitoredWindow(id: UUID(), sessionID: session.id, systemWindowID: 2, displayNumber: 2,
+                                    label: changes[0].title, firstSeenAt: start, lastSeenAt: start.addingTimeInterval(3))
+        try await client.upsertWindow(other)
+        for index in 0 ... 9 {
+            try await client.recordScreenshot(.init(
+                id: UUID(), windowID: index == 9 ? other.id : window.id, sessionID: session.id,
+                capturedAt: start.addingTimeInterval(index == 9 ? 3 : Double(index)),
+                fileURL: URL(filePath: "/tmp/zoom-\(index).heic"), fileSizeBytes: 1
+            ))
+        }
+
+        let timeline = try await client.sessionTimeline(session.id)
+        let lane = try XCTUnwrap(timeline.lanes.first)
+        XCTAssertEqual(lane.segments.map(\.title), ["Affinity - Poster", "Affinity - Cover", "Affinity - Poster"])
+        XCTAssertEqual(lane.segments.map(\.id), [changes[0].id, changes[4].id, changes[5].id])
+        XCTAssertEqual(lane.segments.map(\.screenshotCount), [5, 1, 3])
+        XCTAssertEqual(lane.segments.map(\.includesEnd), [false, false, true])
+        XCTAssertEqual(timeline.lanes.last?.segments.first?.title, "Affinity - Poster")
+        let windows = try await client.windows(session.id)
+        XCTAssertEqual(windows.map(\.label), ["Affinity - Poster", "Affinity - Poster"])
+
+        let loader = FramePageLoader(persistence: client)
+        let scope = FrameQuery.Scope.window(sessionID: session.id, windowID: window.id)
+        for (segment, expected) in zip(lane.segments, [0 ... 4, 5 ... 5, 6 ... 8]) {
+            let query = FrameQuery(scope: scope, capturedAt: segment.startedAt ... segment.endedAt, includesEnd: segment.includesEnd)
+            let snapshot = try await client.frameQuerySnapshot(query)
+            var exported: [URL] = []
+            for try await frame in loader.exportFrames(for: snapshot.selection, pageSize: 2) { exported.append(frame.url) }
+            XCTAssertEqual(exported, expected.map { URL(filePath: "/tmp/zoom-\($0).heic") })
+        }
+        let entireWindow = try await client.frameIDs(FrameQuery(scope: scope))
+        XCTAssertEqual(entireWindow.count, 9)
+    }
+
     @MainActor
     func testScreenshotDimensionsAndPerceptualHashRoundTrip() async throws {
         let client = try temporaryClient()

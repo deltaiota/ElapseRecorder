@@ -165,7 +165,7 @@ struct TimelineGraphView: View {
                     .buttonStyle(.link)
                     .fixedSize()
                     .accessibilityLabel("Open Window \(number)")
-                    .help("Open Window \(number)")
+                    .help("Entire Window \(number)")
                 }
             }
             .modifier(TimelineDisclosure { open(event) })

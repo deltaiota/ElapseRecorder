@@ -65,6 +65,13 @@ final class TimelineEventTests: XCTestCase {
         )
     }
 
+    func testDocumentTitlesKeepOrdinaryPercentagesAndNamesContainingAtSigns() {
+        for title in ["Progress 50%", "Art @ 50% off", "100% @ Home", "Studio @ 50%.png", "A @ 50% [Layer 2]"] {
+            XCTAssertEqual(WindowTitleSegment.documentTitle(title), title)
+        }
+        XCTAssertEqual(WindowTitleSegment.documentTitle("Poster @ Home @ 42.5%"), "Poster @ Home")
+    }
+
     func testTimelineMarksOnlyDateChangesIncludingBeforeTheFirstWindow() {
         let midnight = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_735_689_600))
         let start = midnight.addingTimeInterval(-60)

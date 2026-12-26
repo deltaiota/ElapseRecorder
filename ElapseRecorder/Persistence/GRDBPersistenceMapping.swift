@@ -325,12 +325,6 @@ nonisolated extension GRDBPersistenceStore {
         Array(repeating: "?", count: count).joined(separator: ",")
     }
 
-    struct TitleObservation {
-        var id: UUID
-        var title: String?
-        var observedAt: Date
-    }
-
     struct TitleSegmentFallback {
         var id: UUID
         var title: String?
@@ -338,22 +332,16 @@ nonisolated extension GRDBPersistenceStore {
         var diedAt: Date
     }
 
-    static func titleObservation(_ row: Row) -> TitleObservation? {
-        guard let id = UUID(uuidString: row["id"]) else { return nil }
-        return TitleObservation(id: id, title: row["title"], observedAt: Date(databaseTime: row["observed_at"]))
-    }
-
     static func titleSegments(
-        observations: [TitleObservation],
+        observations: [WindowTitleObservation],
         fallback: TitleSegmentFallback,
         screenshotTimes: [Date]
     ) -> [WindowTitleSegment] {
-        let fallbackID = fallback.id
-        let fallbackTitle = fallback.title
         let bornAt = fallback.bornAt
         let diedAt = fallback.diedAt
         guard !observations.isEmpty else {
-            return [WindowTitleSegment(id: fallbackID, title: fallbackTitle, startedAt: bornAt, endedAt: diedAt, screenshotCount: screenshotTimes.count)]
+            return [WindowTitleSegment(id: fallback.id, title: WindowTitleSegment.documentTitle(fallback.title),
+                                       startedAt: bornAt, endedAt: diedAt, screenshotCount: screenshotTimes.count)]
         }
         // Both arrays are chronological. Walk them together instead of filtering all frames
         // again on every document title change.

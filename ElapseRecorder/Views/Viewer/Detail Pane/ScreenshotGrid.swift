@@ -28,12 +28,23 @@ struct ScreenshotGrid: View {
 
     private struct Viewport: Equatable {
         let height: CGFloat
+        let bottomMargin: CGFloat
         let atEnd: Bool
 
         init(_ geometry: ScrollGeometry) {
-            height = geometry.containerSize.height - geometry.contentInsets.bottom
-            let offset = geometry.contentOffset.y
-            atEnd = offset > -geometry.contentInsets.top && offset + height >= geometry.contentSize.height - 0.5
+            height = geometry.containerSize.height
+            bottomMargin = geometry.contentInsets.bottom
+            let offset = geometry.contentOffset.y + geometry.contentInsets.top
+            atEnd = offset > 0 && offset + height >= geometry.contentSize.height - 0.5
+        }
+    }
+
+    /// Animate the content margin, not the safe area: the latter briefly resizes the clip view on reversal.
+    private struct SelectionClearance: ViewModifier, Animatable {
+        var animatableData: CGFloat
+
+        func body(content: Content) -> some View {
+            content.contentMargins(.bottom, animatableData, for: .scrollContent)
         }
     }
 
@@ -95,17 +106,19 @@ struct ScreenshotGrid: View {
                 .frame(maxWidth: .infinity)
                 .id(VerticalEdge.bottom)
             }
-            .contentMargins(.bottom, selectedIDs.count > 1 ? Self.barHeight + Self.barInset : 0, for: .scrollContent)
-            // A resize can hide the last row. A new page should never pull the reader to its end.
+            .modifier(SelectionClearance(animatableData: selectedIDs.count > 1 ? Self.barHeight + Self.barInset : 0))
+            // The footer and margin can change on separate frames. Follow either, never a page append.
             .onScrollGeometryChange(for: Viewport.self) { Viewport($0) } action: { previous, current in
-                if previous.atEnd, current.height < previous.height {
+                if previous.atEnd, !current.atEnd,
+                   previous.height != current.height || previous.bottomMargin != current.bottomMargin
+                {
                     proxy.scrollTo(VerticalEdge.bottom, anchor: .bottom)
                 }
             }
             // Lazy cells appear before a jump has positioned the new page. Only the
             // viewport reaching the opposite edge should request another page.
             .onScrollGeometryChange(for: PageBoundary?.self) { geometry in
-                let viewport = geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
+                let viewport = geometry.containerSize.height
                 let height = geometry.contentSize.height
                 guard viewport > 0, height > 0 else { return nil }
                 if height <= viewport { return .fits(height: height) }
@@ -174,7 +187,7 @@ struct ScreenshotGrid: View {
             }
             .accessibilityLabel("Clear Selection")
             .help("Clear Selection")
-            .frame(width: 48)
+            .frame(width: Self.barHeight)
             .overlay(alignment: .leading) {
                 Divider()
                     .frame(height: 24)

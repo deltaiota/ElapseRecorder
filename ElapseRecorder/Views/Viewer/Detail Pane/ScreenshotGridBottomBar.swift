@@ -204,7 +204,10 @@ struct ScreenshotExportButton: View {
         }
         Button(action: action) {
             ViewThatFits(in: .horizontal) {
-                Label { text } icon: { Image(systemSymbol: .squareAndArrowUp) }
+                HStack(spacing: 8) {
+                    Image(systemSymbol: .squareAndArrowUp)
+                    text
+                }
                 text
             }
             .padding(.horizontal, 10)

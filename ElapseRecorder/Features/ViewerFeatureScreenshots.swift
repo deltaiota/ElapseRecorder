@@ -44,7 +44,7 @@ extension ViewerFeature {
     }
 
     func showPreview(_ frame: ScreenshotRecord, state: inout State) -> Effect<Action> {
-        guard !state.isMediaBusy else { return .none }
+        guard state.frameQuery != nil, !state.isMediaBusy else { return .none }
         switch frame.frameSource {
         case let .file(url):
             state.preview = FramePreview(frameID: frame.id, item: .file(url))
@@ -75,6 +75,7 @@ extension ViewerFeature {
     }
 
     func selectScreenshots(_ ids: Set<UUID>, state: inout State) -> Effect<Action> {
+        guard let query = state.frameQuery else { return .none }
         if ids.count < 2 { return applySelection(Array(ids), state: &state) }
         if case let .ids(previous) = state.cadenceSelection, ids.isSubset(of: state.selectedScreenshotIDs) {
             return applySelection(previous.filter(ids.contains), state: &state)
@@ -82,7 +83,7 @@ extension ViewerFeature {
         let ordered = state.galleryEntries.compactMap { entry in
             ids.contains(entry.id) ? entry.screenshot?.id : nil
         }
-        if ordered.count != ids.count, let query = state.frameQuery {
+        if ordered.count != ids.count {
             // Jump to Latest can leave an earlier part of the selection outside the loaded pages.
             return resolveSelection(ids, query: query, state: &state)
         }

@@ -6,62 +6,33 @@ import SwiftUI
 
 struct DetailPaneView: View {
     @Bindable var store: StoreOf<ViewerFeature>
-    @Environment(LibraryPresentation.self) private var presentation: LibraryPresentation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.luminareAnimation) private var animation
+    @Environment(\.layoutDirection) private var layoutDirection
     @Default(.screenshotGridItemSize) private var gridItemSize
 
     var body: some View {
         switch store.sessionListSelection {
         case .flat:
             screenshotPane
-        case let .session(id):
-            NavigationStack {
-                timelinePane
-                    .navigationDestination(isPresented: Binding(
-                        get: { store.selectedSessionID == id && store.frameQuery != nil },
-                        set: { if !$0, store.selectedSessionID == id { goBack() } }
-                    )) {
-                        screenshotPane
-                            .navigationBarBackButtonHidden()
-                            .onDisappear {
-                                // The outgoing grid still owns the first responder when the timeline appears.
-                                guard store.detail == .timeline(sessionID: id) else { return }
-                                _ = presentation?.focusDetail(in: store.state)
-                            }
-                    }
-            }
-            .id(id)
-        case nil:
-            timelinePane
-        }
-    }
-
-    private var timelinePane: some View {
-        LuminarePane {
-            Group {
-                if let timeline = store.sessionTimeline {
-                    TimelineGraphView(timeline: timeline, store: store)
-                } else if store.isLoadingTimeline {
-                    LibraryProgress(label: "Loading timeline…")
-                } else if store.selectedSessionID != nil {
-                    ContentUnavailableView("Timeline unavailable", systemSymbol: .exclamationmarkTriangle)
-                } else if !store.sessions.isEmpty {
-                    ContentUnavailableView("Choose a Session", systemSymbol: .film)
+        case .session, nil:
+            let showingGallery = store.frameQuery != nil
+            let travel: CGFloat = layoutDirection == .rightToLeft ? -28 : 28
+            ZStack {
+                // Keep the scroll view in place, but only the visible page can receive input.
+                TimelineGraphView(timeline: store.sessionTimeline, store: store)
+                    .accessibilityElement(children: showingGallery ? .ignore : .contain)
+                    .libraryBackgroundBlocked(showingGallery)
+                    .offset(x: showingGallery ? -travel : 0)
+                    .opacity(showingGallery ? 0 : 1)
+                if showingGallery {
+                    screenshotPane
+                        .transition(.offset(x: travel).combined(with: .opacity))
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } header: {
-            HStack(spacing: 8) {
-                Text("Timeline").font(.title2.weight(.semibold))
-                Spacer(minLength: 0)
-                if let session = store.selectedSession {
-                    Button("Session Screenshots") {
-                        store.send(.windowPickerSelectionChanged(.session))
-                    }
-                    .buttonStyle(.luminareToolbarText)
-                    .disabled(session.screenshotCount == 0)
-                }
-            }
+            .clipped()
+            .animation(reduceMotion ? nil : animation, value: showingGallery)
+            .id(store.selectedSessionID)
         }
     }
 
@@ -210,7 +181,7 @@ struct DetailPaneView: View {
     }
 }
 
-private struct LibraryProgress: View {
+struct LibraryProgress: View {
     let label: LocalizedStringKey
     @State private var visible = false
 

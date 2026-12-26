@@ -11,77 +11,164 @@ private func laneColor(_ index: Int) -> Color {
 }
 
 struct TimelineGraphView: View {
+    private enum Focus: Hashable {
+        case heading
+        case session
+        case event(TimelineEvent.ID)
+    }
+
     private let events: [TimelineEvent]
     private let tracks: [TimelineEvent.Track]
     private let store: StoreOf<ViewerFeature>
-    @FocusState private var isFocused: Bool
-    @State private var cursorID: TimelineEvent.RowID?
+    @Environment(\.luminareListItemHeight) private var rowHeight
+    @Environment(\.luminareCornerRadii) private var cornerRadii
+    @FocusState private var focus: Focus?
 
-    init(timeline: SessionTimeline, store: StoreOf<ViewerFeature>) {
-        events = TimelineEvent.events(in: timeline)
-        tracks = TimelineEvent.tracks(for: timeline.lanes, events: events)
+    init(timeline: SessionTimeline?, store: StoreOf<ViewerFeature>) {
         self.store = store
+        if let timeline {
+            events = TimelineEvent.events(in: timeline)
+            tracks = TimelineEvent.tracks(for: timeline.lanes, events: events)
+        } else {
+            events = []
+            tracks = []
+        }
     }
 
+    private var hasScreenshots: Bool { (store.selectedSession?.screenshotCount ?? 0) > 0 }
+
     var body: some View {
-        if tracks.isEmpty {
+        ScrollViewReader { proxy in
+            LuminarePane {
+                Group {
+                    if store.selectedSessionID != nil {
+                        LuminareForm(fixedHeader: sessionScreenshotsButton) { timeline }
+                    } else if !store.sessions.isEmpty {
+                        ContentUnavailableView("Choose a Session", systemSymbol: .film)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } header: {
+                Text("Timeline")
+                    .font(.title2.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                    .focusable(store.selectedSessionID != nil, interactions: .edit)
+                    .focusEffectDisabled()
+                    .focused($focus, equals: .heading)
+            }
+            .onChange(of: store.frameQuery != nil) { _, showingGallery in
+                // Focusing the form itself can activate its first, possibly offscreen, button.
+                focus = showingGallery ? nil : .heading
+            }
+            .libraryFocus(.timeline, focused: focus != nil) {
+                if hasScreenshots {
+                    focus = .session
+                } else {
+                    moveFocus(from: -1, forward: true, proxy: proxy)
+                }
+            }
+            .onKeyPress(keys: [.upArrow, .downArrow, .return, .rightArrow, .space]) { key in
+                guard let focus, key.modifiers.isDisjoint(with: [.shift, .control, .option, .command]) else { return .ignored }
+                let event: TimelineEvent?
+                switch focus {
+                case .heading, .session: event = nil
+                case let .event(id):
+                    guard let row = events.first(where: { $0.id == id }) else { return .ignored }
+                    event = row
+                }
+                if key.key == .upArrow || key.key == .downArrow {
+                    moveFocus(from: event?.index ?? -1, forward: key.key == .downArrow, proxy: proxy)
+                } else if key.phase == .down, focus != .heading {
+                    if let event { open(event) } else { openSession() }
+                }
+                return .handled
+            }
+        }
+    }
+
+    @ViewBuilder private var timeline: some View {
+        if !tracks.isEmpty {
+            LuminareSection {
+                LazyVStack(spacing: 0) {
+                    ForEach(events) { event in
+                        timelineRow(event)
+                            .frame(height: rowHeight)
+                            .background(alignment: .bottom) {
+                                if event.index < events.count - 1 { Divider() }
+                            }
+                    }
+                }
+                .luminareSectionDisableInnerPadding(true)
+            }
+        } else if store.isLoadingTimeline {
+            LibraryProgress(label: "Loading timeline…")
+        } else if store.sessionTimeline == nil {
+            ContentUnavailableView("Timeline unavailable", systemSymbol: .exclamationmarkTriangle)
+        } else {
             ContentUnavailableView(
                 "No Windows Captured", systemSymbol: .macwindowBadgePlus,
                 description: Text("This session has no recorded windows yet.")
             )
-        } else {
-            GeometryReader { viewport in
-                LuminareSection {
-                    LibraryList(items: events, selection: cursorID) { event in
-                        cursorID = event?.id
-                    } isSelectable: { event in
-                        event.windowID != nil
-                    } row: { event in
-                        timelineRow(event)
-                    }
-                    .focused($isFocused)
-                    .libraryFocus(.timeline, focused: isFocused) { isFocused = true }
-                    .onKeyPress(keys: [.return, .rightArrow], phases: .down) { key in
-                        guard key.modifiers.isDisjoint(with: [.shift, .control, .option, .command]),
-                              let event = events.first(where: { $0.id == cursorID }) else { return .ignored }
-                        open(event)
-                        return .handled
-                    }
-                }
-                .luminareListFixedHeight(until: max(0, viewport.size.height - 2))
-            }
-            .padding(16)
         }
+    }
+
+    private func sessionScreenshotsButton() -> some View {
+        Button("Session Screenshots", systemSymbol: .photoStack, action: openSession)
+            .luminareContentSize(hasFixedHeight: true)
+            .contentShape(.focusEffect, .rect(cornerRadii: cornerRadii))
+            .focusable(interactions: .edit)
+            .focused($focus, equals: .session)
+            .disabled(!hasScreenshots)
+    }
+
+    private func moveFocus(from current: Int, forward: Bool, proxy: ScrollViewProxy) {
+        let step = forward ? 1 : -1
+        var index = current + step
+        while events.indices.contains(index) {
+            let event = events[index]
+            if event.windowID != nil {
+                proxy.scrollTo(event.id)
+                focus = .event(event.id)
+                return
+            }
+            index += step
+        }
+        if hasScreenshots, !forward || current < 0 { focus = .session }
     }
 
     @ViewBuilder
     private func timelineRow(_ event: TimelineEvent) -> some View {
-        let label = TimelineEventRow(event: event, tracks: tracks, isSelected: event.id == cursorID)
+        let label = TimelineEventRow(event: event, tracks: tracks)
         if event.windowID != nil {
             HStack(spacing: 0) {
                 Button { open(event) } label: { label }
                     .buttonStyle(.plain)
-                    .focusable(false)
+                    .contentShape(.focusEffect, .rect(cornerRadius: 8).inset(by: 3))
+                    .focusable(interactions: .edit)
+                    .focused($focus, equals: .event(event.id))
                 if case let .segment(id, number, _) = event.kind {
                     Button("Window \(number)") {
-                        cursorID = event.id
                         store.send(.windowPickerSelectionChanged(.window(id: id)))
                     }
                     .font(.caption)
                     .buttonStyle(.link)
                     .fixedSize()
-                    .padding(.trailing, 12)
                     .accessibilityLabel("Open Window \(number)")
                     .help("Open Window \(number)")
                 }
             }
+            .modifier(TimelineDisclosure { open(event) })
         } else {
             label
         }
     }
 
+    private func openSession() {
+        store.send(.windowPickerSelectionChanged(.session))
+    }
+
     private func open(_ event: TimelineEvent) {
-        cursorID = event.id
         switch event.kind {
         case let .segment(id, _, segment): store.send(.windowSegmentSelected(windowID: id, segment: segment))
         case let .window(id, _, _, _, _): store.send(.windowPickerSelectionChanged(.window(id: id)))
@@ -90,14 +177,36 @@ struct TimelineGraphView: View {
     }
 }
 
+private struct TimelineDisclosure: ViewModifier {
+    let open: () -> Void
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.trailing, 28)
+            .background(alignment: .trailing) {
+                // The window link is a separate button. Empty space and the chevron open the row.
+                Image(systemSymbol: .chevronForward)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .contentShape(.rect)
+                    .onTapGesture(perform: open)
+                    .accessibilityHidden(true)
+            }
+            .background { if hovering { Rectangle().fill(.quaternary.opacity(0.7)) } }
+            .onHover { hovering = $0 }
+    }
+}
+
 private struct TimelineEventRow: View {
     let event: TimelineEvent
     let tracks: [TimelineEvent.Track]
-    let isSelected: Bool
 
     var body: some View {
         HStack(spacing: 8) {
-            TimelineTrackStrip(tracks: tracks, event: event, isSelected: isSelected)
+            TimelineTrackStrip(tracks: tracks, event: event)
                 .equatable()
                 .frame(width: min(36, CGFloat(tracks.count) * 12))
                 .accessibilityHidden(true)
@@ -185,13 +294,12 @@ private struct TimelineEventRow: View {
 private struct TimelineTrackStrip: View, Equatable {
     let tracks: [TimelineEvent.Track]
     let event: TimelineEvent
-    let isSelected: Bool
 
     var body: some View {
         Canvas { context, size in
             let step = size.width / CGFloat(tracks.count)
             let weight = min(2, max(0.6, step * 0.5))
-            let radius: CGFloat = min(isSelected ? 5 : 3.5, step * 0.45)
+            let radius: CGFloat = min(3.5, step * 0.45)
             let capRadius: CGFloat = min(3, step * 0.35)
             let maxCapY = size.height - capRadius - 1
             let nodeY = size.height / 2
@@ -236,9 +344,10 @@ private struct TimelineTrackStrip: View, Equatable {
 }
 
 #Preview {
+    let sessionID = UUID()
     TimelineGraphView(
         timeline: SessionTimeline(
-            sessionID: UUID(),
+            sessionID: sessionID,
             startedAt: Date(timeIntervalSince1970: 0),
             endedAt: Date(timeIntervalSince1970: 600),
             lanes: [
@@ -291,7 +400,7 @@ private struct TimelineTrackStrip: View, Equatable {
                 ),
             ]
         ),
-        store: Store(initialState: ViewerFeature.State()) { ViewerFeature() }
+        store: Store(initialState: ViewerFeature.State(detail: .timeline(sessionID: sessionID))) { ViewerFeature() }
     )
     .frame(width: 600, height: 620)
 }

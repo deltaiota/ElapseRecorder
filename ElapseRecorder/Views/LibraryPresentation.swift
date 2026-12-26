@@ -33,6 +33,7 @@ final class LibraryPresentation {
 
     private func detailColumn(in viewer: ViewerFeature.State) -> Column? {
         if viewer.frameQuery != nil { return viewer.galleryEntries.isEmpty ? nil : .screenshots }
+        if (viewer.selectedSession?.screenshotCount ?? 0) > 0 { return .timeline }
         return viewer.sessionTimeline?.lanes.isEmpty == false ? .timeline : nil
     }
 

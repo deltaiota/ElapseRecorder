@@ -467,6 +467,8 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         let started = expectation(description: "Extracting the preview")
         let extraction = AsyncStream<Void>.makeStream()
         var initial = ViewerFeature.State()
+        initial.detail = .screenshots(.init(scope: .session(id: frame.sessionID)))
+        initial.galleryEntries = [.screenshot(frame)]
         initial.selectedScreenshotIDs = [frame.id]
         let store = TestStore(initialState: initial) { ViewerFeature() } withDependencies: {
             $0.videoFrameExtractorClient.temporaryImageFileAtTime = { _, _ in
@@ -543,6 +545,9 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         await store.send(.quickLookRequested(windowScreenshot))
         XCTAssertTrue(store.state.isPreviewing)
         await store.send(.backToTimeline)
+        // The outgoing grid can still receive an arrow key or Space during the transition.
+        await store.send(.screenshotSelectionChanged([windowScreenshot.id]))
+        await store.send(.quickLookRequested(windowScreenshot))
         await store.send(.framePageLoaded(query: query, page: .init(frames: [windowScreenshot], nextCursor: nil), position: .first))
         await store.send(.windowsLoaded(sessionID: sessionID, windows: [.init(
             id: windowID, displayNumber: 1, label: nil, firstSeenAt: .distantPast, lastSeenAt: .distantPast, screenshotCount: 1

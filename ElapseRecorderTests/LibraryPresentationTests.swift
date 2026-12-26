@@ -39,8 +39,13 @@ final class LibraryPresentationTests: XCTestCase {
         viewer.sessions = [session]
         check(.apps, .sessions)
         check(.sessions, .apps)
-        viewer.detail = .timeline(sessionID: session.id)
         XCTAssertFalse(presentation.focusDetail(in: viewer))
+        viewer.detail = .timeline(sessionID: session.id)
+        // The session action is available even before the timeline finishes loading.
+        check(.sessions, .timeline)
+        check(.timeline, .sessions, backwards: true)
+        viewer.sessions[0].screenshotCount = 0
+        check(.sessions, .apps)
         viewer.sessionTimeline = SessionTimeline(
             sessionID: session.id, startedAt: .distantPast, endedAt: nil,
             lanes: [.init(windowID: frame.windowID, displayNumber: 1, systemWindowID: 1, bornAt: .distantPast,
@@ -50,6 +55,7 @@ final class LibraryPresentationTests: XCTestCase {
         check(.timeline, .apps)
         check(.apps, .timeline, backwards: true)
         check(.timeline, .sessions, backwards: true)
+        viewer.sessions[0] = session
         viewer.detail = .screenshots(.init(scope: .session(id: session.id)))
         check(.sessions, .apps)
         viewer.galleryEntries = [.screenshot(frame)]

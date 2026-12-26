@@ -9,10 +9,10 @@ struct ScreenshotGrid: View {
     @Binding var selectedIDs: Set<UUID>
     let itemSize: Double
     let jumpToLatestTrigger: Int
-    let onJumpToLatest: () -> Void
     let pagingEdge: VerticalEdge?
     let previewID: UUID?
     let averageInterval: TimeInterval?
+    let exportNamespace: Namespace.ID
     let isExportDisabled: Bool
     let onExport: () -> Void
     let selectAll: () -> Void
@@ -56,13 +56,16 @@ struct ScreenshotGrid: View {
             // together can leave AppKit scrolled above the last row when selection clears.
             VStack(spacing: 0) {
                 grid(width: max(1, viewport.width - 32))
+                    // Only the thumbnails stop at the divider. Export travels across it.
+                    .clipShape(Rectangle().size(geometry.size))
                 if selectedIDs.count > 1 {
                     selectionBar
+                        .matchedGeometryEffect(id: "export", in: exportNamespace)
                         .padding([.horizontal, .bottom], 12)
+                        .transition(ScreenshotExportButton.matchedTransition)
                 }
             }
             .frame(width: geometry.size.width)
-            .clipped()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
             scrollerStyle = NSScroller.preferredScrollerStyle
@@ -80,6 +83,7 @@ struct ScreenshotGrid: View {
                         cell(for: entry).id(entry.id)
                     }
                 }
+                .transaction(value: selectedIDs.count > 1) { $0.animation = nil }
                 .frame(width: width)
                 .padding(16)
                 .frame(maxWidth: .infinity)
@@ -151,15 +155,12 @@ struct ScreenshotGrid: View {
     private var selectionBar: some View {
         let title = String(localized: "Export \(selectedIDs.count) Selected…")
         return LuminareFloatingBar {
-            JumpToLatestButton(action: onJumpToLatest)
-                .frame(width: 32)
-
             VStack(spacing: 1) {
                 ScreenshotExportButton(title: title, action: onExport)
                     .disabled(isExportDisabled)
                 ScreenshotIntervalLabel(averageInterval: averageInterval)
             }
-            .frame(maxWidth: 160, alignment: .leading)
+            .frame(maxWidth: 160)
 
             Button {
                 clearSelection()

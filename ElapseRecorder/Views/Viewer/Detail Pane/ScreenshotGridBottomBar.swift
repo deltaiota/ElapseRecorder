@@ -7,6 +7,7 @@ struct ScreenshotGridBottomBar: View {
     let onJumpToLatest: () -> Void
     let averageInterval: TimeInterval?
     let totalCount: Int
+    let exportNamespace: Namespace.ID
     let isExportDisabled: Bool
     let onExportAll: (() -> Void)?
 
@@ -18,17 +19,12 @@ struct ScreenshotGridBottomBar: View {
         VStack(spacing: 0) {
             Divider()
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    thumbnailTools
-                    scopeActions
-                }
-                VStack(alignment: .trailing, spacing: 8) {
-                    thumbnailTools
-                    scopeActions
-                }
+            FooterLayout {
+                thumbnailTools
+                scopeActions
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .padding(.vertical, onExportAll == nil ? 8 : 12)
         }
     }
 
@@ -39,20 +35,20 @@ struct ScreenshotGridBottomBar: View {
                 ScreenshotIntervalLabel(averageInterval: averageInterval)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder
     private var scopeActions: some View {
-        if let onExportAll {
-            HStack(spacing: 8) {
-                JumpToLatestButton(action: onJumpToLatest)
-                    .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
+        HStack(spacing: 8) {
+            JumpToLatestButton(action: onJumpToLatest)
+                .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
+            if let onExportAll {
                 let title = totalCount > 0 ? String(localized: "Export All \(totalCount)…") : String(localized: "Export…")
                 ScreenshotExportButton(title: title, horizontalPadding: 10, action: onExportAll)
                     .buttonStyle(.luminare(tinted: true))
+                    .matchedGeometryEffect(id: "export", in: exportNamespace)
                     .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
                     .disabled(isExportDisabled)
+                    .transition(ScreenshotExportButton.matchedTransition)
             }
         }
     }
@@ -108,7 +104,39 @@ struct ScreenshotGridBottomBar: View {
     }
 }
 
-struct JumpToLatestButton: View {
+/// Keeps the same controls when wrapping so Jump can slide and Export has a single geometry source.
+private struct FooterLayout: Layout {
+    struct Row {
+        let tools: CGSize
+        let actions: CGSize
+        var width: CGFloat { tools.width + 12 + actions.width }
+    }
+
+    func makeCache(subviews: Subviews) -> Row {
+        Row(tools: subviews[0].sizeThatFits(.unspecified), actions: subviews[1].sizeThatFits(.unspecified))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews _: Subviews, cache: inout Row) -> CGSize {
+        let width = proposal.width ?? cache.width
+        let height = width < cache.width ? cache.tools.height + 8 + cache.actions.height : max(cache.tools.height, cache.actions.height)
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout Row) {
+        let stacked = bounds.width < cache.width
+        let proposal = ProposedViewSize(width: bounds.width, height: nil)
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX, y: stacked ? bounds.minY : bounds.midY),
+            anchor: stacked ? .topLeading : .leading, proposal: proposal
+        )
+        subviews[1].place(
+            at: CGPoint(x: bounds.maxX, y: stacked ? bounds.maxY : bounds.midY),
+            anchor: stacked ? .bottomTrailing : .trailing, proposal: proposal
+        )
+    }
+}
+
+private struct JumpToLatestButton: View {
     let action: () -> Void
 
     var body: some View {
@@ -158,6 +186,9 @@ struct ScreenshotIntervalLabel: View {
 }
 
 struct ScreenshotExportButton: View {
+    /// Keeps the outgoing geometry for the match without crossfading two different export titles.
+    static let matchedTransition = AnyTransition.asymmetric(insertion: .identity, removal: .opacity.animation(nil))
+
     let title: String
     var horizontalPadding: CGFloat = 0
     let action: () -> Void
@@ -177,11 +208,13 @@ struct ScreenshotExportButton: View {
 }
 
 #Preview {
+    @Previewable @Namespace var exportNamespace
     ScreenshotGridBottomBar(
         gridItemSize: .constant(.default),
         onJumpToLatest: {},
         averageInterval: 1.48,
         totalCount: 501,
+        exportNamespace: exportNamespace,
         isExportDisabled: false,
         onExportAll: {}
     )

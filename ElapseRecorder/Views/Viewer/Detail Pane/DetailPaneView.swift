@@ -10,6 +10,7 @@ struct DetailPaneView: View {
     @Environment(\.luminareAnimation) private var animation
     @Environment(\.layoutDirection) private var layoutDirection
     @Default(.screenshotGridItemSize) private var gridItemSize
+    @Namespace private var exportNamespace
 
     var body: some View {
         switch store.sessionListSelection {
@@ -134,11 +135,24 @@ struct DetailPaneView: View {
             if store.isLoadingFrames, store.galleryEntries.isEmpty {
                 LibraryProgress(label: "Loading screenshots…")
             } else {
+                let isMultiSelection = store.selectedScreenshotIDs.count > 1
+                let exportAll: (() -> Void)? = isMultiSelection ? nil : { exportScreenshots() }
                 let exportDisabled = store.exportSelection == nil || store.isMediaBusy
                 VStack(spacing: 0) {
-                    screenshotGrid(exportDisabled: exportDisabled).id(query)
-                    bottomBar(exportDisabled: exportDisabled)
+                    screenshotGrid(exportDisabled: exportDisabled)
+                        .zIndex(isMultiSelection ? 1 : 0)
+                    ScreenshotGridBottomBar(
+                        gridItemSize: $gridItemSize,
+                        onJumpToLatest: { store.send(.jumpToLatestRequested) },
+                        averageInterval: store.averageScreenshotInterval,
+                        totalCount: store.frameTotalCount,
+                        exportNamespace: exportNamespace,
+                        isExportDisabled: exportDisabled,
+                        onExportAll: exportAll
+                    )
                 }
+                .animation(reduceMotion ? nil : animation, value: isMultiSelection)
+                .id(query)
             }
         }
     }
@@ -149,10 +163,10 @@ struct DetailPaneView: View {
             selectedIDs: $store.selectedScreenshotIDs.sending(\.screenshotSelectionChanged),
             itemSize: gridItemSize.value,
             jumpToLatestTrigger: store.jumpToLatestTrigger,
-            onJumpToLatest: jumpToLatest,
             pagingEdge: store.nextFramePage.map { $0.backwards ? .top : .bottom },
             previewID: store.preview?.frameID,
             averageInterval: store.averageScreenshotInterval,
+            exportNamespace: exportNamespace,
             isExportDisabled: exportDisabled,
             onExport: exportScreenshots,
             selectAll: { store.send(.selectAllScreenshots) },
@@ -161,22 +175,6 @@ struct DetailPaneView: View {
             revealScreenshot: { store.send(.revealScreenshotInFinder($0)) },
             loadMore: { store.send(.loadMoreFramesRequested) }
         )
-    }
-
-    private func bottomBar(exportDisabled: Bool) -> ScreenshotGridBottomBar {
-        let exportAll: (() -> Void)? = store.selectedScreenshotIDs.count > 1 ? nil : { exportScreenshots() }
-        return ScreenshotGridBottomBar(
-            gridItemSize: $gridItemSize,
-            onJumpToLatest: jumpToLatest,
-            averageInterval: store.averageScreenshotInterval,
-            totalCount: store.frameTotalCount,
-            isExportDisabled: exportDisabled,
-            onExportAll: exportAll
-        )
-    }
-
-    private func jumpToLatest() {
-        store.send(.jumpToLatestRequested)
     }
 
     private func exportScreenshots() {

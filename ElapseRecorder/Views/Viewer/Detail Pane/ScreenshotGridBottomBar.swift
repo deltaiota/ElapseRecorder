@@ -192,6 +192,7 @@ struct ScreenshotExportButton: View {
 
     let title: String
     var averageInterval: TimeInterval?
+    var isFloating = false
     let action: () -> Void
 
     var body: some View {
@@ -202,15 +203,21 @@ struct ScreenshotExportButton: View {
                 interval.labelStyle(.titleOnly).accessibilityHidden(true)
             }
         }
+        let label = HStack(spacing: 8) {
+            Image(systemSymbol: .squareAndArrowUp)
+            text
+        }
         Button(action: action) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    Image(systemSymbol: .squareAndArrowUp)
+            if isFloating {
+                // The matched transition starts at the narrower footer width. Keep the icon throughout.
+                label.padding(.horizontal, 16)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    label
                     text
                 }
-                text
+                .padding(.horizontal, 10)
             }
-            .padding(.horizontal, 10)
         }
         .keyboardShortcut("e", modifiers: [.command, .shift])
         .accessibilityLabel(title)

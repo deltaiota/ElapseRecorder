@@ -61,6 +61,7 @@ struct ScreenshotGrid: View {
                 if selectedIDs.count > 1 {
                     selectionBar
                         .matchedGeometryEffect(id: "export", in: exportNamespace)
+                        .fixedSize(horizontal: true, vertical: false)
                         .frame(height: 48)
                         .padding([.horizontal, .bottom], 12)
                         .transition(ScreenshotExportButton.matchedTransition)
@@ -156,7 +157,7 @@ struct ScreenshotGrid: View {
     private var selectionBar: some View {
         let title = String(localized: "Export \(selectedIDs.count) Selected…")
         return HStack(spacing: 0) {
-            ScreenshotExportButton(title: title, averageInterval: averageInterval, action: onExport)
+            ScreenshotExportButton(title: title, averageInterval: averageInterval, isFloating: true, action: onExport)
                 .foregroundStyle(Color.primary)
                 .disabled(isExportDisabled)
 
@@ -177,7 +178,6 @@ struct ScreenshotGrid: View {
                     .accessibilityHidden(true)
             }
         }
-        .frame(maxWidth: 236)
         .buttonStyle(SelectionActionStyle())
         .accessibilityElement(children: .contain)
         .background {

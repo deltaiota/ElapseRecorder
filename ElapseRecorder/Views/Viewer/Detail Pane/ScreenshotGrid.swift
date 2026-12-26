@@ -43,6 +43,8 @@ struct ScreenshotGrid: View {
     @State private var scrollerStyle = NSScroller.preferredScrollerStyle
     @FocusState private var isFocused: Bool
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.luminareAnimation) private var animation
 
     var body: some View {
         GeometryReader { geometry in
@@ -60,10 +62,13 @@ struct ScreenshotGrid: View {
                     .clipShape(Rectangle().size(geometry.size))
                 if selectedIDs.count > 1 {
                     selectionBar
+                        .geometryGroup()
                         .matchedGeometryEffect(id: "export", in: exportNamespace)
                         .fixedSize(horizontal: true, vertical: false)
                         .frame(height: 48)
                         .padding([.horizontal, .bottom], 12)
+                        .animation(reduceMotion ? nil : animation, value: selectedIDs.count)
+                        .animation(reduceMotion ? nil : animation, value: averageInterval)
                         .transition(ScreenshotExportButton.matchedTransition)
                 }
             }
@@ -180,6 +185,14 @@ struct ScreenshotGrid: View {
         }
         .buttonStyle(SelectionActionStyle())
         .accessibilityElement(children: .contain)
+        // Fit the complete layout into the moving capsule without reflowing either line.
+        .fixedSize(horizontal: true, vertical: false)
+        .visualEffect { [exportNamespace] content, geometry in
+            let width = geometry.bounds(of: .named(exportNamespace))?.width ?? geometry.size.width
+            return content.scaleEffect(min(1, width / geometry.size.width))
+        }
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .coordinateSpace(.named(exportNamespace))
         .background {
             // Let the two buttons own the entire capsule, including the bar's usual padding.
             LuminareFloatingBar { Color.clear }

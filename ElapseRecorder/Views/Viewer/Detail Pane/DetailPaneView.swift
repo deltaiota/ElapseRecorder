@@ -144,7 +144,7 @@ struct DetailPaneView: View {
                     ScreenshotGridBottomBar(
                         gridItemSize: $gridItemSize,
                         onJumpToLatest: { store.send(.jumpToLatestRequested) },
-                        averageInterval: store.averageScreenshotInterval,
+                        averageInterval: store.scopeAverageInterval,
                         totalCount: store.frameTotalCount,
                         exportNamespace: exportNamespace,
                         isExportDisabled: exportDisabled,

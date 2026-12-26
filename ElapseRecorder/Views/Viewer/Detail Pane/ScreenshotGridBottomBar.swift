@@ -12,6 +12,7 @@ struct ScreenshotGridBottomBar: View {
     let onExportAll: (() -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.luminareMinHeight) private var controlHeight
     @State private var shrinkAnimationTrigger = 0
     @State private var growAnimationTrigger = 0
 
@@ -21,7 +22,8 @@ struct ScreenshotGridBottomBar: View {
 
             FooterLayout {
                 thumbnailTools
-                scopeActions
+                // The matched export surface grows to 48pt. It must not resize the footer row.
+                scopeActions.frame(height: controlHeight)
             }
             .padding(12)
         }
@@ -209,8 +211,10 @@ struct ScreenshotExportButton: View {
         }
         Button(action: action) {
             if isFloating {
-                // The matched transition starts at the narrower footer width. Keep the icon throughout.
-                label.padding(.horizontal, 16)
+                label
+                    .monospacedDigit()
+                    .contentTransition(.identity)
+                    .padding(.horizontal, 16)
             } else {
                 ViewThatFits(in: .horizontal) {
                     label

@@ -75,19 +75,29 @@ extension ViewerFeature {
     }
 
     func selectScreenshots(_ ids: Set<UUID>, state: inout State) -> Effect<Action> {
-        guard let query = state.frameQuery else { return .none }
-        if ids.count < 2 { return applySelection(Array(ids), state: &state) }
+        guard let query = state.frameQuery, state.isResolvingSelection || ids != state.selectedScreenshotIDs else { return .none }
+        if ids.count < 2 { return applySelection(Array(ids), ids: ids, state: &state) }
+
+        // The grid is already chronological. Publish the count and interval in the same reduction.
+        if ids.count <= state.galleryEntries.count {
+            var ordered: [UUID] = []
+            ordered.reserveCapacity(ids.count)
+            var cadence = FrameCadence()
+            for entry in state.galleryEntries where ids.contains(entry.id) {
+                guard let frame = entry.screenshot else { continue }
+                ordered.append(frame.id)
+                cadence.include(frame)
+                if ordered.count == ids.count {
+                    return applySelection(ordered, ids: ids, cadence: cadence, state: &state)
+                }
+            }
+        }
+
+        // Jump to Latest can leave part of the selection outside the loaded pages.
         if case let .ids(previous) = state.cadenceSelection, ids.isSubset(of: state.selectedScreenshotIDs) {
-            return applySelection(previous.filter(ids.contains), state: &state)
+            return applySelection(previous.filter(ids.contains), ids: ids, state: &state)
         }
-        let ordered = state.galleryEntries.compactMap { entry in
-            ids.contains(entry.id) ? entry.screenshot?.id : nil
-        }
-        if ordered.count != ids.count {
-            // Jump to Latest can leave an earlier part of the selection outside the loaded pages.
-            return resolveSelection(ids, query: query, state: &state)
-        }
-        return applySelection(ordered, state: &state)
+        return resolveSelection(ids, query: query, state: &state)
     }
 
     private func resolveSelection(_ ids: Set<UUID>?, query: FrameQuery, state: inout State) -> Effect<Action> {
@@ -103,15 +113,22 @@ extension ViewerFeature {
         .cancellable(id: CancelID.selection, cancelInFlight: true)
     }
 
-    func applySelection(_ ordered: [UUID], state: inout State) -> Effect<Action> {
+    func applySelection(
+        _ ordered: [UUID], ids: Set<UUID>? = nil, cadence: FrameCadence? = nil, state: inout State
+    ) -> Effect<Action> {
+        let wasMultiSelection = state.selectedScreenshotIDs.count > 1
         state.isResolvingSelection = false
-        state.selectedScreenshotIDs = Set(ordered)
+        state.selectedScreenshotIDs = ids ?? Set(ordered)
         state.cadenceSelection = ordered.count >= 2 ? .ids(ordered) : state.frameQuery.map(FrameSelection.query)
-        guard ordered.count >= 2, ordered.count != state.frameTotalCount else {
+        if ordered.count < 2 || ordered.count == state.frameTotalCount {
             state.averageScreenshotInterval = state.scopeAverageInterval
-            return .cancel(id: CancelID.cadence)
+        } else if let cadence {
+            state.averageScreenshotInterval = cadence.average
+        } else {
+            // For off-page frames keep the previous selection's line until its replacement is ready.
+            if !wasMultiSelection { state.averageScreenshotInterval = nil }
+            return loadCadence(selection: .ids(ordered))
         }
-        state.averageScreenshotInterval = nil
-        return loadCadence(selection: .ids(ordered))
+        return .cancel(id: CancelID.cadence)
     }
 }

@@ -77,6 +77,8 @@ extension ViewerFeature {
                 let average = try await loader.averageInterval(for: selection)
                 await send(.cadenceLoaded(selection: selection, average: average))
             } catch {
+                guard !Task.isCancelled else { return }
+                await send(.cadenceLoaded(selection: selection, average: nil))
                 await send(.loadingFailed(error.localizedDescription))
             }
         }

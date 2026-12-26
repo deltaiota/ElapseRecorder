@@ -89,6 +89,28 @@ private actor FrameRecordSource {
     }
 }
 
+/// Gaps between windows or sessions aren't capture intervals, even in a mixed selection.
+nonisolated struct FrameCadence {
+    private struct Run: Hashable {
+        let sessionID: UUID
+        let windowID: UUID
+    }
+
+    private var previous: [Run: Date] = [:]
+    private var total: TimeInterval = 0
+    private var count = 0
+
+    var average: TimeInterval? { count > 0 ? total / Double(count) : nil }
+
+    mutating func include(_ record: ScreenshotRecord) {
+        let run = Run(sessionID: record.sessionID, windowID: record.windowID)
+        if let last = previous.updateValue(record.capturedAt, forKey: run) {
+            total += max(0, record.capturedAt.timeIntervalSince(last))
+            count += 1
+        }
+    }
+}
+
 /// Sendable persistence endpoints used to restart a query stream without retaining its records.
 nonisolated struct FramePageLoader {
     var page: @Sendable (_ query: FrameQuery, _ position: FramePagePosition, _ limit: Int) async throws -> FramePage
@@ -156,24 +178,11 @@ nonisolated struct FramePageLoader {
     }
 
     func averageInterval(for selection: FrameSelection) async throws -> TimeInterval? {
-        struct WindowRun: Hashable {
-            let sessionID: UUID
-            let windowID: UUID
-        }
-
-        var previousByRun: [WindowRun: Date] = [:]
-        var intervalTotal: TimeInterval = 0
-        var intervalCount = 0
+        var cadence = FrameCadence()
         for try await record in records(for: selection) {
-            let run = WindowRun(sessionID: record.sessionID, windowID: record.windowID)
-            if let previous = previousByRun[run] {
-                intervalTotal += max(0, record.capturedAt.timeIntervalSince(previous))
-                intervalCount += 1
-            }
-            previousByRun[run] = record.capturedAt
+            cadence.include(record)
         }
-        guard intervalCount > 0 else { return nil }
-        return intervalTotal / Double(intervalCount)
+        return cadence.average
     }
 }
 

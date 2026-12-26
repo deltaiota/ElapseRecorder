@@ -100,12 +100,50 @@ final class ViewerFeatureScreenshotTests: XCTestCase {
         }
     }
 
+    func testLoadedSelectionUpdatesCadenceWithTheCountAndIgnoresLateResults() async {
+        let first = frame(1)
+        var other = frame(2)
+        other.windowID = UUID()
+        let next = frame(5)
+        let last = frame(11)
+        let store = TestStore(initialState: gallery([first, other, next, last])) { ViewerFeature() }
+
+        let pair = [first.id, next.id]
+        await store.send(.screenshotSelectionChanged(Set(pair))) {
+            $0.selectedScreenshotIDs = Set(pair)
+            $0.cadenceSelection = .ids(pair)
+            $0.averageScreenshotInterval = 4
+        }
+        let expanded = [first.id, next.id, last.id]
+        await store.send(.screenshotSelectionChanged(Set(expanded))) {
+            $0.selectedScreenshotIDs = Set(expanded)
+            $0.cadenceSelection = .ids(expanded)
+            $0.averageScreenshotInterval = 5
+        }
+        await store.send(.cadenceLoaded(selection: .ids(pair), average: 4))
+        let smaller = [next.id, last.id]
+        await store.send(.screenshotSelectionChanged(Set(smaller))) {
+            $0.selectedScreenshotIDs = Set(smaller)
+            $0.cadenceSelection = .ids(smaller)
+            $0.averageScreenshotInterval = 6
+        }
+        let acrossWindows = [first.id, other.id]
+        await store.send(.screenshotSelectionChanged(Set(acrossWindows))) {
+            $0.selectedScreenshotIDs = Set(acrossWindows)
+            $0.cadenceSelection = .ids(acrossWindows)
+            $0.averageScreenshotInterval = nil
+        }
+        XCTAssertEqual(store.state.exportSelection, .ids(acrossWindows))
+    }
+
     func testSelectAllFreezesUnloadedIDsAndKeepsHiddenRowsWhenToggling() async {
         let first = frame(1)
         let second = frame(2)
-        let last = frame(3)
+        let last = frame(4)
         let all = [first.id, second.id, last.id]
         var state = gallery([last])
+        state.scopeAverageInterval = 1.5
+        state.averageScreenshotInterval = 1.5
         state.frameTotalCount = 3
         state.nextFramePage = .before(FrameCursor(frame: last))
         let query = FrameQuery(scope: .session(id: session))
@@ -130,15 +168,37 @@ final class ViewerFeatureScreenshotTests: XCTestCase {
         await store.send(.screenshotSelectionChanged(Set(remaining))) {
             $0.selectedScreenshotIDs = Set(remaining)
             $0.cadenceSelection = .ids(remaining)
-            $0.averageScreenshotInterval = nil
         }
         await store.receive(.cadenceLoaded(selection: .ids(remaining), average: 1)) { $0.averageScreenshotInterval = 1 }
         XCTAssertEqual(store.state.exportSelection, .ids(remaining))
         await store.send(.screenshotSelectionChanged([])) {
             $0.selectedScreenshotIDs = []
             $0.cadenceSelection = .query(query)
+            $0.averageScreenshotInterval = 1.5
         }
         XCTAssertEqual(store.state.exportSelection, .query(query))
+    }
+
+    func testFailedOffPageIntervalDoesNotLeaveThePreviousValueOrChangeExportScope() async {
+        let first = frame(1)
+        let last = frame(4)
+        let hidden = UUID()
+        var state = gallery([last])
+        state.frameTotalCount = 3
+        state.selectedScreenshotIDs = [first.id, hidden, last.id]
+        state.cadenceSelection = .ids([first.id, hidden, last.id])
+        let failure = CocoaError(.fileReadUnknown)
+        let store = TestStore(initialState: state) { ViewerFeature() } withDependencies: {
+            $0.persistenceClient.framesByID = { _ in throw failure }
+        }
+        let pair = [first.id, last.id]
+        await store.send(.screenshotSelectionChanged(Set(pair))) {
+            $0.selectedScreenshotIDs = Set(pair)
+            $0.cadenceSelection = .ids(pair)
+        }
+        await store.receive(.cadenceLoaded(selection: .ids(pair), average: nil)) { $0.averageScreenshotInterval = nil }
+        await store.receive(.loadingFailed(failure.localizedDescription)) { $0.errorMessage = failure.localizedDescription }
+        XCTAssertEqual(store.state.exportSelection, .ids(pair))
     }
 
     func testTimelineAndGalleryCannotEndEachOthersLoadingState() async {

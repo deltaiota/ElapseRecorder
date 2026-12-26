@@ -276,7 +276,6 @@ final class ViewerFeatureLibraryTests: XCTestCase {
                 XCTAssertEqual(requested, query)
                 return FramePage(frames: Array(frames.prefix(2)), nextCursor: nil, totalCount: 2)
             }
-            $0.persistenceClient.framesByID = { ids in frames.filter { ids.contains($0.id) } }
         }
         store.exhaustivity = .off
         await store.send(.sessionListSelectionChanged(.session(id: session)))
@@ -292,7 +291,7 @@ final class ViewerFeatureLibraryTests: XCTestCase {
         await store.send(.screenshotSelectionChanged([frames[1].id]))
         XCTAssertEqual(store.state.exportSelection, .query(query))
         await store.send(.screenshotSelectionChanged([frames[2].id, frames[0].id]))
-        await store.receive(\.cadenceLoaded)
+        XCTAssertEqual(store.state.averageScreenshotInterval, 2)
         XCTAssertEqual(store.state.exportSelection, .ids([frames[0].id, frames[2].id]))
         await store.send(.sessionListSelectionChanged(nil))
         XCTAssertEqual(store.state.sessions.map(\.id), [session])

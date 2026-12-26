@@ -114,8 +114,9 @@ nonisolated struct TimelineEvent: Equatable, Identifiable {
             if let gapEnd, gapEnd > date { result[index].unavailableUntil = gapEnd }
             let next = index + 1 < result.count ? result[index + 1].timestamp : end
             result[index].intervalEnd = max(date, next)
-            let newDay = index == 0 || !calendar.isDate(result[index - 1].timestamp, inSameDayAs: date)
-            result[index].startsDay = newDay
+            // The session list already supplies the starting date.
+            let previous = index == 0 ? timeline.startedAt : result[index - 1].timestamp
+            result[index].startsDay = !calendar.isDate(previous, inSameDayAs: date)
         }
         return result
     }

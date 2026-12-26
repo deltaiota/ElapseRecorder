@@ -65,6 +65,19 @@ final class TimelineEventTests: XCTestCase {
         )
     }
 
+    func testTimelineMarksOnlyDateChangesIncludingBeforeTheFirstWindow() {
+        let midnight = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_735_689_600))
+        let start = midnight.addingTimeInterval(-60)
+        let end = midnight.addingTimeInterval(60)
+        let window = WindowLane(windowID: UUID(), displayNumber: 1, systemWindowID: 1, bornAt: midnight,
+                                diedAt: end, segments: [], screenshotCount: 1)
+        var timeline = SessionTimeline(sessionID: UUID(), startedAt: start, endedAt: end, lanes: [window], unavailableSpans: [])
+
+        XCTAssertEqual(TimelineEvent.events(in: timeline).map(\.startsDay), [true, false])
+        timeline.unavailableSpans = [.init(startedAt: start, endedAt: midnight)]
+        XCTAssertEqual(TimelineEvent.events(in: timeline).map(\.startsDay), [false, true, false])
+    }
+
     func testSimultaneousWindowsStartOnlyAtTheirOwnNodesAndStayConnectedAcrossTiedRows() throws {
         let start = Date(timeIntervalSince1970: 100)
         let end = start.addingTimeInterval(10)

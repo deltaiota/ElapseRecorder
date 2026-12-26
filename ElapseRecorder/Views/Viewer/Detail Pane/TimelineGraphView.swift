@@ -4,10 +4,12 @@ import Luminare
 import SFSafeSymbols
 import SwiftUI
 
-private let timelinePalette: [Color] = [.blue, .green, .orange, .purple, .pink, .teal, .indigo, .red]
+/// Shift system colors toward the text color for legible window labels in either appearance.
+private let timelinePalette = [Color.blue, .green, .orange, .purple, .pink, .teal, .indigo, .red]
+    .map { $0.mix(with: .primary, by: 0.38) }
 
-private func laneColor(_ index: Int) -> Color {
-    timelinePalette[index % timelinePalette.count]
+private func laneColor(for displayNumber: Int) -> Color {
+    timelinePalette[(displayNumber - 1) % timelinePalette.count]
 }
 
 struct TimelineGraphView: View {
@@ -23,6 +25,7 @@ struct TimelineGraphView: View {
     @Environment(\.luminareListItemHeight) private var rowHeight
     @Environment(\.luminareCornerRadii) private var cornerRadii
     @FocusState private var focus: Focus?
+    @State private var showsKeyboardFocus = false
 
     init(timeline: SessionTimeline?, store: StoreOf<ViewerFeature>) {
         self.store = store
@@ -43,6 +46,10 @@ struct TimelineGraphView: View {
                 Group {
                     if store.selectedSessionID != nil {
                         LuminareForm(fixedHeader: sessionScreenshotsButton) { timeline }
+                            .focusEffectDisabled(!showsKeyboardFocus)
+                            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in
+                                showsKeyboardFocus = false
+                            })
                     } else if !store.sessions.isEmpty {
                         ContentUnavailableView("Choose a Session", systemSymbol: .film)
                     }
@@ -60,8 +67,10 @@ struct TimelineGraphView: View {
             .onChange(of: store.frameQuery != nil) { _, showingGallery in
                 // Focusing the form itself can activate its first, possibly offscreen, button.
                 focus = showingGallery ? nil : .heading
+                showsKeyboardFocus = false
             }
             .libraryFocus(.timeline, focused: focus != nil) {
+                showsKeyboardFocus = true
                 if hasScreenshots {
                     focus = .session
                 } else {
@@ -78,6 +87,7 @@ struct TimelineGraphView: View {
                     event = row
                 }
                 if key.key == .upArrow || key.key == .downArrow {
+                    showsKeyboardFocus = true
                     moveFocus(from: event?.index ?? -1, forward: key.key == .downArrow, proxy: proxy)
                 } else if key.phase == .down, focus != .heading {
                     if let event { open(event) } else { openSession() }
@@ -144,12 +154,12 @@ struct TimelineGraphView: View {
             HStack(spacing: 0) {
                 Button { open(event) } label: { label }
                     .buttonStyle(.plain)
-                    .contentShape(.focusEffect, .rect(cornerRadius: 8).inset(by: 3))
-                    .focusable(interactions: .edit)
-                    .focused($focus, equals: .event(event.id))
                 if case let .segment(id, number, _) = event.kind {
-                    Button("Window \(number)") {
+                    Button {
                         store.send(.windowPickerSelectionChanged(.window(id: id)))
+                    } label: {
+                        Text("Window \(number)")
+                            .foregroundStyle(laneColor(for: number))
                     }
                     .font(.caption)
                     .buttonStyle(.link)
@@ -159,6 +169,9 @@ struct TimelineGraphView: View {
                 }
             }
             .modifier(TimelineDisclosure { open(event) })
+            .contentShape(.focusEffect, .rect(cornerRadius: 8).inset(by: 3))
+            .focusable(interactions: .edit)
+            .focused($focus, equals: .event(event.id))
         } else {
             label
         }
@@ -252,13 +265,22 @@ private struct TimelineEventRow: View {
     }
 
     private func metadata(duration seconds: TimeInterval, count: Int?) -> some View {
-        HStack(spacing: 6) {
+        let time = Duration.seconds(max(0, seconds))
+        return HStack(spacing: 4) {
             timeLabel
-            duration(seconds)
-            Spacer(minLength: 0)
+            separator
+            if time < .seconds(1) {
+                Text(time, format: .units(allowed: [.milliseconds], width: .narrow))
+            } else {
+                let label = Text(time, format: .units(maximumUnitCount: 2))
+                Text(time, format: .units(width: .narrow, maximumUnitCount: 2))
+                    .accessibilityLabel(label)
+                    .help(label)
+            }
             if let count {
+                separator
                 let label = String(localized: "\(count) screenshots")
-                HStack(spacing: 3) {
+                HStack(spacing: 2) {
                     Image(systemSymbol: .photo)
                     Text(count, format: .number)
                 }
@@ -270,24 +292,14 @@ private struct TimelineEventRow: View {
         }
         .font(.caption.monospacedDigit())
         .foregroundStyle(.secondary)
+        .minimumScaleFactor(0.85)
     }
 
-    @ViewBuilder
-    private func duration(_ seconds: TimeInterval) -> some View {
-        let time = Duration.seconds(max(0, seconds))
-        if time < .seconds(1) {
-            Text(time, format: .units(allowed: [.milliseconds], width: .narrow))
-        } else {
-            let label = Text(time, format: .units(maximumUnitCount: 2))
-            ViewThatFits(in: .horizontal) {
-                label.fixedSize()
-                Text(time, format: .time(pattern: .hourMinuteSecond))
-                    .minimumScaleFactor(0.85)
-            }
-            .lineLimit(1)
-            .accessibilityLabel(label)
-            .help(label)
-        }
+    private var separator: some View {
+        Image(systemSymbol: .circleFill)
+            .font(.system(size: 3))
+            .foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
     }
 }
 
@@ -307,7 +319,7 @@ private struct TimelineTrackStrip: View, Equatable {
             for (index, track) in tracks.enumerated() {
                 guard let range = event.visibleRange(of: track) else { continue }
                 let x = (CGFloat(index) + 0.5) * step
-                let color = laneColor(track.displayNumber - 1)
+                let color = laneColor(for: track.displayNumber)
                 let hasNode = track.windowID == event.windowID
                 let start = size.height * CGFloat(range.lowerBound)
                 let capY = min(maxCapY, size.height * CGFloat(range.upperBound))

@@ -45,12 +45,12 @@
 		28DA364D302C46660039A2D4 /* Exceptions for "ElapseRecorder" folder in "ElapseRecorder" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				"Icon/Elapse Recorder-iOS-ClearDark-1024x1024@1x.png",
-				"Icon/Elapse Recorder-iOS-ClearLight-1024x1024@1x.png",
-				"Icon/Elapse Recorder-iOS-Dark-1024x1024@1x.png",
-				"Icon/Elapse Recorder-iOS-Default-1024x1024@1x.png",
-				"Icon/Elapse Recorder-iOS-TintedDark-1024x1024@1x.png",
-				"Icon/Elapse Recorder-iOS-TintedLight-1024x1024@1x.png",
+				"Icon/Elapse Recorder-iOS-ClearDark-1024@1x.png",
+				"Icon/Elapse Recorder-iOS-ClearLight-1024@1x.png",
+				"Icon/Elapse Recorder-iOS-Dark-1024@1x.png",
+				"Icon/Elapse Recorder-iOS-Default-1024@1x.png",
+				"Icon/Elapse Recorder-iOS-TintedDark-1024@1x.png",
+				"Icon/Elapse Recorder-iOS-TintedLight-1024@1x.png",
 			);
 			target = 28C18B332FE4149900A31D68 /* ElapseRecorder */;
 		};

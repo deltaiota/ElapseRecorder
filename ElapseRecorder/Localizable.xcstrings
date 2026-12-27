@@ -1387,6 +1387,7 @@
       }
     },
     "Collapsed" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2017,6 +2018,7 @@
       }
     },
     "Expanded" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {

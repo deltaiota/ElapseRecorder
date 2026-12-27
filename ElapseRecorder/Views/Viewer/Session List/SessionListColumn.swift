@@ -13,8 +13,6 @@ struct SessionListColumn: View {
     @State private var sessionPendingDeletion: CaptureSessionSummary?
     @FocusState private var focusedList: UUID?
     @Environment(LibraryPresentation.self) private var presentation: LibraryPresentation?
-    @Environment(\.luminareAnimation) private var animation
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -81,7 +79,13 @@ struct SessionListColumn: View {
                             .id(first.id)
                     }
                     ForEach(days) { section in
-                        daySection(section, proxy: proxy)
+                        let expanded = $collapsedSessionDaySections[contains: section.day].negate()
+                        LuminareSection(isExpanded: expanded) {
+                            sessionList(section.sessions)
+                        } header: {
+                            Text(section.day, format: .dateTime.year().month().day()).fontWeight(.medium)
+                        }
+                        .id(section.sessions[0].id)
                     }
                 }
             }
@@ -128,44 +132,6 @@ struct SessionListColumn: View {
                 return .handled
             }
         }
-    }
-
-    private func daySection(_ section: SessionDaySection, proxy: ScrollViewProxy) -> some View {
-        let expanded = $collapsedSessionDaySections[contains: section.day].negate()
-        let groupID = section.sessions[0].id
-        return LuminareSection(headerSpacing: 0, outerPadding: 0) {
-            if expanded.wrappedValue { sessionList(section.sessions) }
-        } header: {
-            dayHeader(section.day, expanded: expanded)
-        }
-        .luminareBorderedStates(expanded.wrappedValue ? .default : .none)
-        .id(groupID)
-        .onChange(of: expanded.wrappedValue) { _, open in
-            // A pinned header must not scroll out with its disappearing rows.
-            if !open { proxy.scrollTo(groupID) }
-        }
-    }
-
-    private func dayHeader(_ day: Date, expanded: Binding<Bool>) -> some View {
-        Button {
-            withAnimation(reduceMotion ? nil : animation) {
-                expanded.wrappedValue.toggle()
-            }
-        } label: {
-            HStack {
-                Text(day, format: .dateTime.year().month().day()).fontWeight(.medium)
-                Spacer()
-                Image(systemSymbol: .chevronRight)
-                    .imageScale(.small)
-                    .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 6)
-            .frame(minHeight: 24)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(expanded.wrappedValue ? Text("Expanded") : Text("Collapsed"))
     }
 
     private func sessionList(_ sessions: [CaptureSessionSummary]) -> some View {

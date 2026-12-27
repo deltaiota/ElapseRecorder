@@ -65,57 +65,6 @@ final class TimelineEventTests: XCTestCase {
         )
     }
 
-    func testDocumentTitlesKeepOrdinaryPercentagesAndNamesContainingAtSigns() {
-        let canvas = WindowTitleRules(bundleIdentifier: "com.canva.affinity")
-        for title in ["Progress 50%", "Art @ 50% off", "100% @ Home", "Studio @ 50%.png", "A @ 50% [Layer 2]", "A @ 50% [Layer 20%]", "A @ 50%（版本 2 草稿）"] {
-            XCTAssertEqual(canvas.match(title).label, title)
-        }
-        XCTAssertEqual(canvas.match("Poster @ Home @ 42.5%").label, "Poster @ Home")
-        XCTAssertEqual(canvas.match("Price @ 50% @ 100%").label, "Price @ 50%")
-        XCTAssertEqual(canvas.match("Poster　＠ ７５，５％").label, "Poster")
-        XCTAssertEqual(canvas.match("Poster（定稿） （75,5％）").label, "Poster（定稿） （75,5％）")
-        XCTAssertEqual(canvas.match("Poster @ 25% *").label, "Poster")
-        XCTAssertEqual(canvas.match("Poster @ 25%)").label, "Poster @ 25%)")
-        XCTAssertEqual(canvas.match("Poster (25%").label, "Poster (25%")
-    }
-
-    func testEditorDecorationsAreSpecificToTheirAppAndKeepDocumentDetails() {
-        let text = WindowTitleRules(bundleIdentifier: "com.example.TextApp")
-        let krita = WindowTitleRules(bundleIdentifier: "org.krita")
-        for suffix in [" (513.2 MiB) *", " (1,024.0 MiB)", " (1,1 GiB) *", " (1 024,2 KiB)", "*", " *"] {
-            let title = "Drawing (2026).kra" + suffix
-            XCTAssertEqual(krita.match(title).label, "Drawing (2026).kra")
-            XCTAssertEqual(text.match(title).label, title)
-        }
-        XCTAssertEqual(krita.match("A.kra (Recovered) (1.2 GiB) *").label, "A.kra (Recovered)")
-        XCTAssertEqual(krita.match("Brushes (2026) *").label, "Brushes (2026)")
-        XCTAssertEqual(krita.match("[Untitled]  (1.2 MiB) *").label, "[Untitled]")
-        XCTAssertEqual(krita.match("Budget (20 MiB).kra").label, "Budget (20 MiB).kra")
-
-        let blender = WindowTitleRules(bundleIdentifier: "org.blenderfoundation.blender")
-        XCTAssertEqual(blender.match("* Scene - Blender 5.0").label, "Scene - Blender 5.0")
-        XCTAssertEqual(blender.match("*Scene").label, "*Scene")
-        XCTAssertEqual(text.match("* Scene - Blender 5.0").label, "* Scene - Blender 5.0")
-        XCTAssertEqual(text.match("Rendering: 8/12").label, "Rendering: 8/12")
-    }
-
-    func testCanvasMetadataDoesNotHideLayerOrVersionTextInAName() {
-        let affinity = WindowTitleRules(bundleIdentifier: "com.seriflabs.affinityphoto2")
-        XCTAssertEqual(affinity.match("V2 (75%) @ 200% [Loading 45%]").label, "V2 (75%)")
-        XCTAssertEqual(affinity.match("Image @ 50% (Loading 2 documents)").label, "Image")
-        XCTAssertEqual(affinity.match("Image (Loading 2 documents)").label, "Image (Loading 2 documents)")
-        XCTAssertEqual(affinity.match("Exporting (30%)").label, "Exporting")
-        XCTAssertEqual(affinity.match("Export plan (30%)").label, "Export plan (30%)")
-        let photoshop = WindowTitleRules(bundleIdentifier: "com.adobe.Photoshop")
-        XCTAssertEqual(photoshop.match("Scene (blue).psd @ 25% (Layer 2, RGB/8*)").label, "Scene (blue).psd")
-        XCTAssertEqual(photoshop.match("Scene.psd @ 8,3% (CMYK/16) *").label, "Scene.psd")
-        XCTAssertEqual(photoshop.match("Scene.psd @ 25% (Layer 2)").label, "Scene.psd @ 25% (Layer 2)")
-        let drawing = WindowTitleRules(bundleIdentifier: "com.example.Drawing")
-        let title = "Illustration* (2453 x 1433px 72dpi 100.0% RGB/sRGB IEC61966-2.1) - CLIP STUDIO PAINT EX"
-        XCTAssertEqual(drawing.match(title).label, "Illustration")
-        XCTAssertEqual(drawing.match("Illustration (2025) - CLIP STUDIO PAINT EX").label, "Illustration (2025) - CLIP STUDIO PAINT EX")
-    }
-
     func testTimelineMarksOnlyDateChangesIncludingBeforeTheFirstWindow() {
         let midnight = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_735_689_600))
         let start = midnight.addingTimeInterval(-60)

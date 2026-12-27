@@ -326,23 +326,14 @@ nonisolated extension GRDBPersistenceStore {
     }
 
     static func windowLabel(_ raw: String?, windowID: UUID, rules: WindowTitleRules, db: Database) throws -> String? {
-        var first = rules.match(raw)
-        if case .document(.some) = first { return first.label }
-
-        // A window may be discovered before it has a document. The picker can use a later
-        // name without assigning the earlier screenshots to that document.
+        let first = rules.match(raw)
+        if let name = first.documentName { return String(name) }
         let titles = try Row.fetchCursor(
             db, sql: "SELECT title FROM title_observations WHERE window_id = ? ORDER BY observed_at, id", arguments: [windowID.databaseID]
         )
-        while let row = try titles.next() {
-            let next = rules.match(row["title"])
-            if first == next { continue }
-            if case .possibleZoom = first { return first.confirmedZoom(with: next).map(String.init) ?? first.label }
-            if case .document(nil) = next { continue }
-            if case .document = next { return next.label }
-            first = next
+        return try WindowTitleHistory.windowLabel(startingWith: first) {
+            try titles.next().map { rules.match($0["title"]) }
         }
-        return first.label
     }
 
     static func documentChanges(windowID: UUID, rules: WindowTitleRules, db: Database) throws -> [WindowTitleObservation] {
@@ -351,25 +342,14 @@ nonisolated extension GRDBPersistenceStore {
             sql: "SELECT id, title, observed_at FROM title_observations WHERE window_id = ? ORDER BY observed_at, id",
             arguments: [windowID.databaseID]
         )
-        var changes: [WindowTitleObservation] = []
-        var penultimate: WindowTitleRules.Match?
-        var previous: WindowTitleRules.Match?
+        var history = WindowTitleHistory()
         while let row = try titles.next() {
-            let next = rules.match(row["title"])
-            if previous == next { continue }
-            if let name = previous?.confirmedZoom(with: next) {
-                if let last = changes.last?.title, last != name { changes[changes.count - 1].title = String(name) }
-            } else if case .progress = previous, case .document(.some) = next, penultimate == next {
-                // Bridge only a return to the same document, keeping its first id and time.
-                changes.removeLast()
-            } else {
-                guard let id = UUID(uuidString: row["id"]) else { continue }
-                changes.append(.init(id: id, title: next.label, observedAt: Date(databaseTime: row["observed_at"])))
+            history.append(rules.match(row["title"])) { title in
+                guard let id = UUID(uuidString: row["id"]) else { return nil }
+                return .init(id: id, title: title, observedAt: Date(databaseTime: row["observed_at"]))
             }
-            penultimate = previous
-            previous = next
         }
-        return changes
+        return history.changes
     }
 
     struct TitleSegmentFallback {

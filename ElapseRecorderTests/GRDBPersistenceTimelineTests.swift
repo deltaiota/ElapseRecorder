@@ -219,6 +219,57 @@ final class GRDBPersistenceTimelineTests: GRDBPersistenceTestCase {
         try await assertSegments(app: "org.krita", titles: [nil, nil], expected: [(0, nil)], label: nil)
     }
 
+    func testAdapterChangesKeepSingleFrameSwitchesAndExportBoundaries() async throws {
+        func check(_ app: String, _ edited: String, _ saved: String, _ other: String) async throws {
+            try await assertSegments(
+                app: app, titles: [edited, saved, other, edited, saved],
+                expected: [(0, saved), (2, other), (3, saved)], label: saved
+            )
+        }
+        try await check("com.microsoft.Word", "Plan.docx - Saving…", "Plan.docx", "Plan (1).docx")
+        try await check("com.microsoft.Excel", "Model.xlsx:2 *", "Model.xlsx:2", "Model.xlsx:1")
+        try await check("com.microsoft.Powerpoint", "Talk.pptx - Autosaved to My Mac", "Talk.pptx", "Talk.pdf")
+        try await check("com.apple.iWork.Pages", "企划 — 已编辑", "企划", "企划 2")
+        try await check("com.apple.Numbers", "Q1 – Edited", "Q1", "Q2")
+        try await check("com.apple.Keynote", "Talk – Edited", "Talk", "Talk - Copy")
+        try await check("com.kingsoft.wpsoffice.mac", "稿件.wps* - WPS 文字", "稿件.wps", "稿件.docx")
+        try await check("com.autodesk.AutoCAD2026", "/North/Plan.dwg*", "/North/Plan.dwg", "/South/Plan.dwg")
+        try await check("org.freecadweb.FreeCAD", "* Part : 1 - FreeCAD 1.0.0", "Part : 1", "Part : 2")
+        try await check("com.sketchup.SketchUp.2025", "A.1.skp* - SketchUp 2025", "A.1.skp", "A.2.skp")
+        try await check("org.qgis.qgis3", "*Map — QGIS [A]", "Map — QGIS [A]", "Map — QGIS [B]")
+        try await check("com.ableton.live", "Take* [Live]", "Take [Live]", "Take [Studio]")
+        try await check("com.yamaha.VOCALOID6-Editor", "VOCALOID6 Editor - Intro.vpr*", "Intro.vpr", "Intro.vsqx")
+        try await check("com.dreamtonics.svstudio2.pro", "Synthesizer V Studio 2 Pro - Mix.svp*", "Mix.svp", "Mix v2.svp")
+        try await check("com.stakira.openutau", "*OpenUtau v0.1.2 [/A/Mix.ustx]", "/A/Mix.ustx", "/B/Mix.ustx")
+        try await check("com.cockos.reaper", "Demo [modified] - REAPER v7.77", "Demo", "Demo v2")
+        try await check("com.adobe.Photoshop", "A.psd @ 50% (Layer 2, RGB/8*)", "A.psd", "A.psb")
+        try await check("com.adobe.illustrator", "Page.ai* @ 66.67% (CMYK/CPU Preview)", "Page.ai", "Page 2.ai")
+        try await check("com.adobe.PremierePro.25", "Rough Cut.prproj*", "Rough Cut.prproj", "Final Cut.prproj")
+        try await check("com.adobe.InDesign", "*A.indd @ 71%", "A.indd", "B.indd")
+        try await check("com.adobe.AfterEffects", "Comp.aep*", "Comp.aep", "Comp (1).aep")
+        try await check("com.adobe.Audition", "Track.sesx*", "Track.sesx", "Beat.sesx")
+        try await check("com.adobe.Acrobat.Pro", "Form.pdf* - Adobe Acrobat Pro", "Form.pdf", "Form 2.pdf")
+        try await check("jp.co.celsys.CLIPSTUDIOPAINT", "Page 1* (210 x 297mm 350dpi 66% RGB) - CLIP STUDIO PAINT EX", "Page 1", "Page 2")
+        try await check("org.inkscape.Inkscape", "*Logo.svg: 2 (outline) - Inkscape", "Logo.svg: 2", "Logo.svg: 3")
+        try await check("org.gimp.gimp", "*A-4.1 (RGB, 3 layers) 60x40 – GIMP", "A-4.1", "A-4.2")
+        try await check("com.apple.Preview", "Notes.pdf (Page 2 of 8)", "Notes.pdf", "Notes 2.pdf")
+        try await check("com.microsoft.VSCode", "\u{25CF} main.swift — A", "main.swift — A", "main.swift — B")
+        try await check("org.blenderfoundation.blender", "* Scene 1 - Blender 5.0", "Scene 1 - Blender 5.0", "Scene 2 - Blender 5.0")
+    }
+
+    func testKnownEditorNamesDoNotUseAnotherAppsRules() async throws {
+        try await assertSegments(
+            app: "com.ableton.live",
+            titles: ["Mix @ 25%", "Mix @ 50%", "Rendering: 1/2", "Rendering: 2/2", "Mix @ 50%"],
+            expected: [(0, "Mix @ 25%"), (1, "Mix @ 50%"), (2, "Rendering: 1/2"), (3, "Rendering: 2/2"), (4, "Mix @ 50%")],
+            label: "Mix @ 25%"
+        )
+        try await assertSegments(
+            app: "com.example.unsupported", titles: [nil, "Draft.docx*", "Draft.docx", "Draft.docx*"],
+            expected: [(0, nil), (1, "Draft.docx*"), (2, "Draft.docx"), (3, "Draft.docx*")], label: "Draft.docx*"
+        )
+    }
+
     private func assertSegments(app: String, titles: [String?], expected: [(Int, String?)], label: String?) async throws {
         let client = try temporaryClient()
         let start = Date(timeIntervalSince1970: 100)
@@ -238,22 +289,22 @@ final class GRDBPersistenceTimelineTests: GRDBPersistenceTestCase {
         }
 
         let windows = try await client.windows(session.id)
-        XCTAssertEqual(windows.first?.label, label)
+        XCTAssertEqual(windows.first?.label, label, app)
         let timeline = try await client.sessionTimeline(session.id)
         let segments = try XCTUnwrap(timeline.lanes.first).segments
         guard segments.count == expected.count else {
             return XCTFail("\(app) returned \(segments.map(\.title)) instead of \(expected.map(\.1))")
         }
-        XCTAssertEqual(segments.map(\.id), expected.map { observations[$0.0].id })
-        XCTAssertEqual(segments.map(\.title), expected.map(\.1))
+        XCTAssertEqual(segments.map(\.id), expected.map { observations[$0.0].id }, app)
+        XCTAssertEqual(segments.map(\.title), expected.map(\.1), app)
         for (index, segment) in segments.enumerated() {
             let end = index + 1 < expected.count ? expected[index + 1].0 : observations.count
             let ids = Array(frameIDs[expected[index].0 ..< end])
             let query = FrameQuery(scope: .window(sessionID: session.id, windowID: window.id),
                                    capturedAt: segment.startedAt ... segment.endedAt, includesEnd: segment.includesEnd)
             let exported = try await client.frameIDs(query)
-            XCTAssertEqual(segment.screenshotCount, ids.count)
-            XCTAssertEqual(exported, ids)
+            XCTAssertEqual(segment.screenshotCount, ids.count, app)
+            XCTAssertEqual(exported, ids, app)
         }
     }
 

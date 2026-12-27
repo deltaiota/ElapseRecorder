@@ -28,7 +28,7 @@ Elapse Recorder is a native macOS menu bar app that takes periodic snapshots of 
 
 - **Records selected apps:** Add applications to the whitelist, set an interval from 1 second to 1 hour, and choose automatic or manual capture. Automatic capture follows the target app's lifetime; apps that are already open are detected at launch.
 - **Keeps windows organized:** Each capturable window is recorded separately. One uninterrupted app run becomes a session, with stable window numbers and a history of title changes. Minimized, off-screen, and zero-size windows are skipped.
-- **Makes captures easy to review:** Click a document title on the timeline to open that stretch of work, or its window number to open the entire window. Changes to Affinity's zoom level or Krita's memory and save indicators don't start a new segment. Switching to another document and back does. Press `⌘[` to return. **Session Screenshots** opens the whole session; **All Screenshots** spans the entire app. Jump to the latest frame or preview with Quick Look. The average interval uses the original capture times, even after compaction.
+- **Makes captures easy to review:** Click a document title on the timeline to open that stretch of work, or its window number to open the entire window. Recognized zoom, memory and save indicators don't split a document. Switching to another document and back does. Press `⌘[` to return. **Session Screenshots** opens the whole session; **All Screenshots** spans the entire app. Jump to the latest frame or preview with Quick Look. The average interval uses the original capture times, even after compaction.
 - **Exports finished timelapses:** Choose H.264 (`.mp4` or `.mov`) or HEVC (`.mov`), a resolution, and a frame rate or target duration. The app remembers these settings after a successful export. Trim by screenshot number, starting at 1. Under **Image Processing**, add timestamps or crossfades, or skip near-duplicates.
 - **Manages disk use:** HEIC frames are compacted into verified HEVC segments in the background. Lossless PNGs stay as individual files. Compaction yields to monitored foreground apps and adapts to CPU load. Optional age, size, and frame-count limits remove the oldest completed sessions first.
 - **Recovers from storage problems:** Recording pauses when the capture folder cannot be written and resumes after it becomes available again. Interrupted compaction keeps its source frames for recovery.
@@ -41,6 +41,12 @@ Elapse Recorder is a native macOS menu bar app that takes periodic snapshots of 
 4. Export the entire gallery or select two or more screenshots to export just those. Selecting one screenshot for preview leaves the export range unchanged.
 
 The menu also includes a **Launch at Login** toggle and controls for pausing or starting capture without opening the library.
+
+## Document recognition
+
+The timeline reads the original window titles, including those in past sessions. It recognizes title formats used by Word, Excel, PowerPoint, Pages, Numbers, Keynote, WPS Office, Preview, Affinity, Krita, CLIP STUDIO PAINT, Adobe creative apps, AutoCAD, FreeCAD, SketchUp, Blender, Ableton Live, FL Studio, VOCALOID and Synthesizer V Studio. [All adapters](/ElapseRecorder/Domain/Viewer/Timeline/TitleAdapters)
+
+Two windows are never merged. If an app or plug-in doesn't expose a document name, the recorder can't infer it from the contents of the screenshot.
 
 ## Privacy and Storage
 
@@ -85,6 +91,12 @@ xcodebuild test -project ElapseRecorder.xcodeproj -scheme ElapseRecorder \
 ```
 
 You can also open `ElapseRecorder.xcodeproj` in Xcode.
+
+### Add support for an app
+
+1. Implement [WindowTitleAdapter](/ElapseRecorder/Domain/Viewer/Timeline/WindowTitleAdapter.swift) in [TitleAdapters](/ElapseRecorder/Domain/Viewer/Timeline/TitleAdapters), following [KritaTitles](/ElapseRecorder/Domain/Viewer/Timeline/TitleAdapters/KritaTitles.swift). Match the lowercase macOS bundle ID, not the app's display name. Return `.document` for a known format, `.progress` for explicit progress, or `nil` to keep the original title.
+2. Register the type once in [WindowTitleRules.adapters](/ElapseRecorder/Domain/Viewer/Timeline/WindowTitleRules.swift). The first matching adapter handles that app. No capture or database changes are needed.
+3. Add [anonymized examples](/ElapseRecorderTests/DesignTitleTests.swift): two titles for the same document, a similar but distinct name, and a title that must be left alone. Add a row to `testAdapterChangesKeepSingleFrameSwitchesAndExportBoundaries` in [the timeline tests](/ElapseRecorderTests/GRDBPersistenceTimelineTests.swift) to check frame ranges.
 
 ## Project Layout
 

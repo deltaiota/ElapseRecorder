@@ -10,7 +10,7 @@ nonisolated struct FrameQuery: Equatable, Hashable {
     }
 
     let scope: Scope
-    /// Title changes belong to the new segment. Only the last segment includes its end.
+    /// A document switch belongs to the new segment. Only the last segment includes its end.
     let capturedAt: ClosedRange<Date>?
     let includesEnd: Bool
     /// Inclusive terminal keyset coordinate used to freeze multi-pass readers such as export.

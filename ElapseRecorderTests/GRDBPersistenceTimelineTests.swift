@@ -149,6 +149,114 @@ final class GRDBPersistenceTimelineTests: GRDBPersistenceTestCase {
         XCTAssertEqual(entireWindow.count, 9)
     }
 
+    func testMemoryUsageAndDirtyMarkersKeepTheOriginalKritaFrameRange() async throws {
+        try await assertSegments(
+            app: "org.krita",
+            titles: [nil, "Drawing.kra (530.1 MiB)", "Drawing.kra (1,023.1 MiB) *", "Drawing.kra*", "Cover.kra (1.2 GiB) *", "Drawing.kra (312.4 MiB)"],
+            expected: [(0, nil), (1, "Drawing.kra"), (4, "Cover.kra"), (5, "Drawing.kra")], label: "Drawing.kra"
+        )
+    }
+
+    func testLoadingDoesNotJoinDifferentDocumentsOrAbsorbAnEmbeddedDocument() async throws {
+        try await assertSegments(
+            app: "com.canva.affinity",
+            titles: [
+                "Affinity - 正在加载 2 个文档", "Affinity - Poster @ 50%", "Affinity - 正在加载 1 个文档", "Affinity - Poster @ 100%",
+                "Affinity - <嵌入式> @ 75%", "Affinity - Poster @ 75%", "Affinity - <未命名> @ 100%", "Affinity - Poster @ 200%",
+                "Affinity - 正在加载 2 个文档", "Affinity - Cover @ 50%",
+            ],
+            expected: [
+                (0, "Affinity - 正在加载"), (1, "Affinity - Poster"), (4, "Affinity - <嵌入式>"), (5, "Affinity - Poster"),
+                (6, "Affinity - <未命名>"), (7, "Affinity - Poster"), (8, "Affinity - 正在加载"), (9, "Affinity - Cover"),
+            ], label: "Affinity - Poster"
+        )
+    }
+
+    func testAffinityExportProgressDoesNotMakeOtherParenthesizedNamesAmbiguous() async throws {
+        try await assertSegments(
+            app: "com.canva.affinity", titles: ["导出", "导出 (30%)", "导出 (100%)"], expected: [(0, "导出")], label: "导出"
+        )
+        try await assertSegments(
+            app: "com.canva.affinity",
+            titles: ["Poster", "Poster (50%)", "Poster", "Cover （75,5％）", "Cover （125％）"],
+            expected: [(0, "Poster"), (1, "Poster (50%)"), (2, "Poster"), (3, "Cover")], label: "Poster"
+        )
+    }
+
+    func testRenderingBelongsToOneProjectOnlyWhenItResumes() async throws {
+        try await assertSegments(
+            app: "com.image-line.flstudio",
+            titles: [
+                "Intro.flp - FL Studio 25", "Rendering: 1/2", "Rendering: 2/2", "Intro*.flp - FL Studio 25",
+                "Rendering: 1/5", "Other.flp - FL Studio 25", "Rendering: 1/3", "Rendering: 2/3",
+            ],
+            expected: [
+                (0, "Intro.flp - FL Studio 25"), (4, "Rendering"), (5, "Other.flp - FL Studio 25"), (6, "Rendering"),
+            ], label: "Intro.flp - FL Studio 25"
+        )
+    }
+
+    func testUnrecognizedAppsNeedAdjacentChangesOfTheSameZoomSuffix() async throws {
+        try await assertSegments(
+            app: "com.example.Editor",
+            titles: ["V1 (50%)", "V1 (75%)", "V1 (125%)", "V2 (75%)", "V1 (50%)", "V1 @ 50%", "V1 @ 75%", "V1 @ 100%", "V2 @ 50%"],
+            expected: [(0, "V1"), (3, "V2 (75%)"), (4, "V1 (50%)"), (5, "V1"), (8, "V2 @ 50%")], label: "V1"
+        )
+        try await assertSegments(
+            app: "com.example.Notes",
+            titles: ["Plan @ 50%", nil, "Plan @ 75%", "Plan (25%)", "Notes (25%)", "Notes (25%)"],
+            expected: [(0, "Plan @ 50%"), (1, nil), (2, "Plan @ 75%"), (3, "Plan (25%)"), (4, "Notes (25%)")], label: "Plan @ 50%"
+        )
+    }
+
+    func testMissingTitlesDoNotConnectProjectsOrBecomeTheWindowName() async throws {
+        try await assertSegments(
+            app: "com.image-line.flstudio",
+            titles: [nil, "Rendering: 1/3", nil, "A.flp - FL Studio 25", "Rendering: 2/3", nil, "A.flp - FL Studio 25"],
+            expected: [(0, nil), (1, "Rendering"), (2, nil), (3, "A.flp - FL Studio 25"), (4, "Rendering"), (5, nil), (6, "A.flp - FL Studio 25")],
+            label: "A.flp - FL Studio 25"
+        )
+        try await assertSegments(app: "org.krita", titles: [nil, nil], expected: [(0, nil)], label: nil)
+    }
+
+    private func assertSegments(app: String, titles: [String?], expected: [(Int, String?)], label: String?) async throws {
+        let client = try temporaryClient()
+        let start = Date(timeIntervalSince1970: 100)
+        let session = CaptureSession(id: UUID(), bundleIdentifier: app, displayName: "Editor", processIdentifier: 7, startedAt: start)
+        try await client.openSession(session)
+        let observations = titles.enumerated().map { index, title in
+            WindowTitleObservation(id: UUID(), title: title, observedAt: start.addingTimeInterval(Double(index)))
+        }
+        let last = try XCTUnwrap(observations.last)
+        let window = MonitoredWindow(id: UUID(), sessionID: session.id, systemWindowID: 1, displayNumber: 1,
+                                     label: titles[0], firstSeenAt: start, lastSeenAt: last.observedAt, titleHistory: observations)
+        try await client.upsertWindow(window)
+        let frameIDs = observations.map { _ in UUID() }
+        for (item, id) in zip(observations, frameIDs) {
+            try await client.recordScreenshot(.init(id: id, windowID: window.id, sessionID: session.id, capturedAt: item.observedAt,
+                                                    fileURL: URL(filePath: "/tmp/\(id).heic"), fileSizeBytes: 1))
+        }
+
+        let windows = try await client.windows(session.id)
+        XCTAssertEqual(windows.first?.label, label)
+        let timeline = try await client.sessionTimeline(session.id)
+        let segments = try XCTUnwrap(timeline.lanes.first).segments
+        guard segments.count == expected.count else {
+            return XCTFail("\(app) returned \(segments.map(\.title)) instead of \(expected.map(\.1))")
+        }
+        XCTAssertEqual(segments.map(\.id), expected.map { observations[$0.0].id })
+        XCTAssertEqual(segments.map(\.title), expected.map(\.1))
+        for (index, segment) in segments.enumerated() {
+            let end = index + 1 < expected.count ? expected[index + 1].0 : observations.count
+            let ids = Array(frameIDs[expected[index].0 ..< end])
+            let query = FrameQuery(scope: .window(sessionID: session.id, windowID: window.id),
+                                   capturedAt: segment.startedAt ... segment.endedAt, includesEnd: segment.includesEnd)
+            let exported = try await client.frameIDs(query)
+            XCTAssertEqual(segment.screenshotCount, ids.count)
+            XCTAssertEqual(exported, ids)
+        }
+    }
+
     @MainActor
     func testScreenshotDimensionsAndPerceptualHashRoundTrip() async throws {
         let client = try temporaryClient()

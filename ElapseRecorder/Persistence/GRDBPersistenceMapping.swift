@@ -325,6 +325,53 @@ nonisolated extension GRDBPersistenceStore {
         Array(repeating: "?", count: count).joined(separator: ",")
     }
 
+    static func windowLabel(_ raw: String?, windowID: UUID, rules: WindowTitleRules, db: Database) throws -> String? {
+        var first = rules.match(raw)
+        if case .document(.some) = first { return first.label }
+
+        // A window may be discovered before it has a document. The picker can use a later
+        // name without assigning the earlier screenshots to that document.
+        let titles = try Row.fetchCursor(
+            db, sql: "SELECT title FROM title_observations WHERE window_id = ? ORDER BY observed_at, id", arguments: [windowID.databaseID]
+        )
+        while let row = try titles.next() {
+            let next = rules.match(row["title"])
+            if first == next { continue }
+            if case .possibleZoom = first { return first.confirmedZoom(with: next).map(String.init) ?? first.label }
+            if case .document(nil) = next { continue }
+            if case .document = next { return next.label }
+            first = next
+        }
+        return first.label
+    }
+
+    static func documentChanges(windowID: UUID, rules: WindowTitleRules, db: Database) throws -> [WindowTitleObservation] {
+        let titles = try Row.fetchCursor(
+            db,
+            sql: "SELECT id, title, observed_at FROM title_observations WHERE window_id = ? ORDER BY observed_at, id",
+            arguments: [windowID.databaseID]
+        )
+        var changes: [WindowTitleObservation] = []
+        var penultimate: WindowTitleRules.Match?
+        var previous: WindowTitleRules.Match?
+        while let row = try titles.next() {
+            let next = rules.match(row["title"])
+            if previous == next { continue }
+            if let name = previous?.confirmedZoom(with: next) {
+                if let last = changes.last?.title, last != name { changes[changes.count - 1].title = String(name) }
+            } else if case .progress = previous, case .document(.some) = next, penultimate == next {
+                // Bridge only a return to the same document, keeping its first id and time.
+                changes.removeLast()
+            } else {
+                guard let id = UUID(uuidString: row["id"]) else { continue }
+                changes.append(.init(id: id, title: next.label, observedAt: Date(databaseTime: row["observed_at"])))
+            }
+            penultimate = previous
+            previous = next
+        }
+        return changes
+    }
+
     struct TitleSegmentFallback {
         var id: UUID
         var title: String?
@@ -340,7 +387,7 @@ nonisolated extension GRDBPersistenceStore {
         let bornAt = fallback.bornAt
         let diedAt = fallback.diedAt
         guard !observations.isEmpty else {
-            return [WindowTitleSegment(id: fallback.id, title: WindowTitleSegment.documentTitle(fallback.title),
+            return [WindowTitleSegment(id: fallback.id, title: fallback.title,
                                        startedAt: bornAt, endedAt: diedAt, screenshotCount: screenshotTimes.count)]
         }
         // Both arrays are chronological. Walk them together instead of filtering all frames

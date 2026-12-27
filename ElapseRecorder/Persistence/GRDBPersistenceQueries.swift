@@ -68,9 +68,10 @@ nonisolated extension GRDBPersistenceStore {
 
     func windows(sessionID: UUID) async throws -> [WindowCaptureSummary] {
         try await database.pool.read { db in
-            guard try Self.sessionExists(sessionID, db: db) else {
-                throw CaptureEngineError.sessionNotFound(sessionID)
-            }
+            guard let bundle = try String.fetchOne(
+                db, sql: "SELECT bundle_identifier FROM sessions WHERE id = ? AND state <> 'tombstoned'", arguments: [sessionID.databaseID]
+            ) else { throw CaptureEngineError.sessionNotFound(sessionID) }
+            let rules = WindowTitleRules(bundleIdentifier: bundle)
             return try Row.fetchAll(
                 db,
                 sql: """
@@ -84,10 +85,10 @@ nonisolated extension GRDBPersistenceStore {
                 arguments: [sessionID.databaseID]
             ).compactMap { row in
                 guard let id = UUID(uuidString: row["id"]) else { return nil }
-                return WindowCaptureSummary(
+                return try WindowCaptureSummary(
                     id: id,
                     displayNumber: row["display_number"],
-                    label: WindowTitleSegment.documentTitle(row["label"]),
+                    label: Self.windowLabel(row["label"], windowID: id, rules: rules, db: db),
                     firstSeenAt: Date(databaseTime: row["first_seen_at"]),
                     lastSeenAt: Date(databaseTime: row["last_seen_at"]),
                     screenshotCount: row["screenshot_count"]
@@ -241,9 +242,10 @@ nonisolated extension GRDBPersistenceStore {
         try await database.pool.read { db in
             guard let session = try Row.fetchOne(
                 db,
-                sql: "SELECT started_at, ended_at FROM sessions WHERE id = ? AND state <> 'tombstoned'",
+                sql: "SELECT bundle_identifier, started_at, ended_at FROM sessions WHERE id = ? AND state <> 'tombstoned'",
                 arguments: [sessionID.databaseID]
             ) else { throw CaptureEngineError.sessionNotFound(sessionID) }
+            let rules = WindowTitleRules(bundleIdentifier: session["bundle_identifier"])
             let windows = try Row.fetchAll(
                 db,
                 sql: "SELECT * FROM windows WHERE session_id = ? ORDER BY display_number, id",
@@ -259,20 +261,7 @@ nonisolated extension GRDBPersistenceStore {
                     """,
                     arguments: [windowID.databaseID]
                 ).map(Date.init(databaseTime:))
-                // Coalesce only adjacent zoom changes on this window. Keep the first observation's
-                // identity and time so a switch away and back remains two distinct export ranges.
-                let titles = try Row.fetchCursor(
-                    db,
-                    sql: "SELECT id, title, observed_at FROM title_observations WHERE window_id = ? ORDER BY observed_at, id",
-                    arguments: [windowID.databaseID]
-                )
-                var observations: [WindowTitleObservation] = []
-                while let row = try titles.next() {
-                    let title = WindowTitleSegment.documentTitle(row["title"])
-                    if let last = observations.last, last.title == title { continue }
-                    guard let id = UUID(uuidString: row["id"]) else { continue }
-                    observations.append(.init(id: id, title: title, observedAt: Date(databaseTime: row["observed_at"])))
-                }
+                let observations = try Self.documentChanges(windowID: windowID, rules: rules, db: db)
                 let bornAt = Date(databaseTime: row["first_seen_at"])
                 // Window discovery precedes acquisition; the last completed frame can be later.
                 let diedAt = max(bornAt, Date(databaseTime: row["last_seen_at"]), screenshotTimes.last ?? bornAt)
@@ -286,7 +275,7 @@ nonisolated extension GRDBPersistenceStore {
                         observations: observations,
                         fallback: .init(
                             id: windowID,
-                            title: row["label"],
+                            title: observations.isEmpty ? rules.match(row["label"]).label : nil,
                             bornAt: bornAt,
                             diedAt: diedAt
                         ),

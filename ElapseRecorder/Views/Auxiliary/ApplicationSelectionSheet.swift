@@ -120,7 +120,6 @@ struct ApplicationSelectionSheet: View {
                     .selectionDisabled(!row.isSelectable)
             }
             .moveDisabled(true)
-            .luminareRoundingBehavior(top: true, bottom: true)
         } header: {
             HStack(alignment: .firstTextBaseline) {
                 Text(group.id.title)

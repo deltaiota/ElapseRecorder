@@ -39,6 +39,5 @@ struct LibraryList<Item: Identifiable, Row: View>: View {
             row(entry.wrappedValue.item)
         }
         .moveDisabled(true)
-        .luminareRoundingBehavior(top: true, bottom: true)
     }
 }

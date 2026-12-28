@@ -232,7 +232,6 @@ struct StorageManagementView: View {
                 Label("Delete…", systemSymbol: .trash)
             }
             .luminareContentSize(hasFixedHeight: true)
-            .luminareRoundingBehavior(bottom: true)
             .disabled(selectedIDs.isEmpty)
             .confirmationDialog(
                 Text("Delete Captures Before \(cutoff.formatted(date: .abbreviated, time: .omitted))"),

@@ -40,7 +40,7 @@ Elapse Recorder is a native macOS menu bar app that takes periodic snapshots of 
 3. Set a capture interval and choose **Automatic Capture** or **Manual Capture** for each app.
 4. Export the entire gallery or select two or more screenshots to export just those. Selecting one screenshot for preview leaves the export range unchanged.
 
-The menu also includes a **Launch at Login** toggle and controls for pausing or starting capture without opening the library.
+In the library, press `⌘W` to close the current window without stopping capture, or `⌘Q` to quit Elapse Recorder. The menu bar lets you start or pause capture and toggle **Launch at Login**.
 
 ## Document recognition
 

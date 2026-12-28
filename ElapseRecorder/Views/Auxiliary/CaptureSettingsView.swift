@@ -19,7 +19,6 @@ struct CaptureSettingsView: View {
         if let config = context.whitelistConfig {
             LuminareSection {
                 intervalControl(config.captureInterval)
-                    .luminareRoundingBehavior(top: true)
                 LuminareButtonRow {
                     LuminareCompactPicker(selection: Binding(
                         get: { config.captureMode },
@@ -40,7 +39,6 @@ struct CaptureSettingsView: View {
                         .luminareContentSize(aspectRatio: 2.75, contentMode: .fit, hasFixedHeight: true)
                 }
                 .luminareContentSize(hasFixedHeight: true)
-                .luminareRoundingBehavior(bottom: true)
             }
         } else {
             Button("Add to Whitelist", systemSymbol: .plusCircle) {

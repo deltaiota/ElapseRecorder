@@ -1,3 +1,4 @@
+import Luminare
 import SwiftUI
 
 /// Preparation can run on either side of NSSavePanel. Keep it inline so it never
@@ -9,14 +10,12 @@ struct ExportPreparationView: View {
     var body: some View {
         ZStack {
             if isVisible {
-                HStack(spacing: 12) {
+                LuminareFloatingBar {
                     ProgressView().controlSize(.small)
                     Text("Preparing export…")
                     DialogButton(title: "Cancel", action: onCancel)
                         .keyboardShortcut(.cancelAction)
                 }
-                .padding(14)
-                .background(.regularMaterial, in: .rect(cornerRadius: 12))
             }
         }
         .task {

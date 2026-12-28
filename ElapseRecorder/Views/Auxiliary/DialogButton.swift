@@ -14,6 +14,5 @@ struct DialogButton: View {
         }
         .buttonStyle(.luminare(tinted: prominent))
         .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
-        .luminareCornerRadius(8)
     }
 }

@@ -14,6 +14,7 @@ struct CaptureSettingsView: View {
     let context: Context
     let actions: ViewerView.Actions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.luminareTintColor) private var tint
 
     var body: some View {
         if let config = context.whitelistConfig {
@@ -60,14 +61,13 @@ struct CaptureSettingsView: View {
         )
         return LuminareSliderPicker("Capture Interval", Self.presetSeconds, selection: preset) { _ in
             HStack(spacing: 4) {
-                TextField("Seconds", value: seconds, format: .number.grouping(.never))
-                    .textFieldStyle(.plain)
+                LuminareTextField("Seconds", value: Binding(seconds), format: .number.grouping(.never))
+                    .luminareTextFieldStyle(.plain)
                     .monospacedDigit()
                     .frame(width: 38)
                 Text("s", comment: "Time unit suffix for seconds")
                     .foregroundStyle(.secondary)
-                Stepper("Seconds", value: seconds, in: 1 ... 3600)
-                    .labelsHidden()
+                LuminareCompactStepper("Seconds", value: seconds, in: 1 ... 3600)
                     .controlSize(.small)
             }
         }
@@ -86,7 +86,7 @@ struct CaptureSettingsView: View {
                 Text(command.shortTitle)
             } icon: {
                 Image(systemSymbol: command.systemSymbol)
-                    .foregroundStyle(command == .resumeAuto ? Color.accentColor : command.tint)
+                    .foregroundStyle(command == .resumeAuto ? tint : command.tint)
                     .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
             }
         }

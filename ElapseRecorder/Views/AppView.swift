@@ -25,7 +25,7 @@ struct AppView: View {
             VStack(spacing: 0) {
                 statusBar
                 AppSidebarColumn(store: viewer, captureConfiguration: configuration, actions: actions)
-                VStack(spacing: 8) {
+                LuminareControlGroup(.vertical, spacing: 8) {
                     storageActions
                     moreApps
                 }
@@ -182,10 +182,9 @@ struct AppView: View {
             Text("Diagnostics").font(.headline)
 
             VStack(alignment: .leading, spacing: 7) {
-                LabeledContent("Screen Recording") {
+                LuminareCompose("Screen Recording") {
                     Label(permissionStatusText, systemSymbol: permission == .authorized ? .checkmarkCircleFill : .exclamationmarkCircle)
                         .foregroundStyle(permission == .authorized ? Color.green : .orange)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 diagnosticCount("Whitelist", store.whitelistConfigs.count)
                 diagnosticCount("Running Apps", store.captureEngine.runningApplications.count)
@@ -226,6 +225,8 @@ struct AppView: View {
                 .font(.callout)
             }
         }
+        .luminareSectionHorizontalPadding(0)
+        .luminareMinHeight(20)
         .multilineTextAlignment(.leading)
         .textSelection(.enabled)
 
@@ -238,10 +239,8 @@ struct AppView: View {
     }
 
     private func diagnosticCount(_ title: LocalizedStringKey, _ count: Int) -> some View {
-        LabeledContent(title) {
-            Text(count, format: .number)
-                .monospacedDigit()
-                .frame(maxWidth: .infinity, alignment: .trailing)
+        LuminareCompose(title) {
+            Text(count, format: .number).monospacedDigit()
         }
     }
 

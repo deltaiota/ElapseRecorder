@@ -77,10 +77,12 @@ struct ApplicationSelectionSheet: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                DialogButton(title: "Cancel", action: dismiss)
-                DialogButton(title: isAdding ? "Add to Whitelist" : "Done", prominent: isAdding, action: confirm)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(isAdding && model.selection.isEmpty)
+                LuminareControlGroup(spacing: 8) {
+                    DialogButton(title: "Cancel", action: dismiss)
+                    DialogButton(title: isAdding ? "Add to Whitelist" : "Done", prominent: isAdding, action: confirm)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(isAdding && model.selection.isEmpty)
+                }
             }
             .padding(16)
         }
@@ -169,7 +171,6 @@ struct ApplicationSelectionSheet: View {
         return HStack(spacing: 12) {
             LuminareSearchField("Search Applications", text: $model.searchText)
                 .luminareToolbarControls()
-                .luminareCornerRadius(8)
             LuminareButtonRow {
                 Button { model.setAllMatching(true) } label: { Text(select).padding(.horizontal, 6) }
                     .disabled(model.matchingIDs.isSubset(of: model.selection))
@@ -179,7 +180,6 @@ struct ApplicationSelectionSheet: View {
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .luminareContentSize(hasFixedHeight: true)
-            .luminareCornerRadius(8)
             .frame(width: 256)
         }
     }

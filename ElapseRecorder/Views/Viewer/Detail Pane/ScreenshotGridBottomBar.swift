@@ -39,7 +39,7 @@ struct ScreenshotGridBottomBar: View {
     }
 
     private var scopeActions: some View {
-        HStack(spacing: 8) {
+        LuminareControlGroup(spacing: 8) {
             JumpToLatestButton(action: onJumpToLatest)
                 .luminareContentSize(contentMode: .fit, hasFixedHeight: true, isCompressible: true)
             if let onExportAll {
@@ -70,7 +70,8 @@ struct ScreenshotGridBottomBar: View {
             .accessibilityLabel("Smaller thumbnails")
             .help("Smaller thumbnails")
 
-            Slider(
+            LuminareCompactSlider(
+                "Thumbnail size",
                 value: Binding(
                     get: { gridItemSize.value },
                     set: { gridItemSize = GridItemSize($0) }
@@ -78,7 +79,6 @@ struct ScreenshotGridBottomBar: View {
                 in: GridItemSize.minimum ... GridItemSize.maximum
             )
             .frame(width: 96)
-            .accessibilityLabel("Thumbnail size")
 
             Button {
                 gridItemSize = gridItemSize.steppedUp()
@@ -194,7 +194,7 @@ struct ScreenshotExportButton: View {
 
     let title: String
     var averageInterval: TimeInterval?
-    var isFloating = false
+    var floatingSpace: Namespace.ID?
     let action: () -> Void
 
     var body: some View {
@@ -210,11 +210,19 @@ struct ScreenshotExportButton: View {
             text
         }
         Button(action: action) {
-            if isFloating {
+            if let floatingSpace {
                 label
                     .monospacedDigit()
                     .contentTransition(.identity)
                     .padding(.horizontal, 16)
+                    // Scale just the two-line label during the match, never the button's hit area.
+                    .fixedSize(horizontal: true, vertical: false)
+                    .visualEffect { content, geometry in
+                        let width = geometry.bounds(of: .named(floatingSpace))?.width ?? geometry.size.width
+                        return content.scaleEffect(min(1, width / geometry.size.width))
+                    }
+                    .frame(minWidth: 0, maxWidth: .infinity)
+                    .coordinateSpace(.named(floatingSpace))
             } else {
                 ViewThatFits(in: .horizontal) {
                     label

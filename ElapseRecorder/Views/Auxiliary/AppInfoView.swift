@@ -37,7 +37,7 @@ struct AppInfoView: View {
                                 Image(systemSymbol: .arrowRightCircleFill)
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.luminareRow)
                         .font(.caption)
                         .lineLimit(3)
                         .textSelection(.enabled)

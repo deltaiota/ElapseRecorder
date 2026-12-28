@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import Luminare
 import SwiftUI
 
@@ -26,7 +26,7 @@ final class ExportAccessoryModel {
     private let frameHashes: [UInt64]
     @ObservationIgnored private var filteredCount: (range: Range<Int>, count: Int)?
 
-    static let presetFPS = [2, 4, 8, 12, 24, 30, 60, 120, 240]
+    static let presetFPS = [2, 4, 8, 12, 24, 30, 60, 120, 240].map(String.init)
     static let maxInterpolationFrames = 30
     /// Longest-side pixel caps offered in the UI. Zero keeps the original resolution.
     static let resolutionCaps = [0, 2160, 1440, 1080, 720]
@@ -140,16 +140,16 @@ struct ExportOptionsAccessory: View {
             let controls = Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                 GridRow {
                     Text("Format").foregroundStyle(.secondary).gridColumnAlignment(.trailing).accessibilityHidden(true)
-                    formatControls.frame(height: 24)
+                    formatControls
                 }
                 GridRow {
                     Text("Playback").foregroundStyle(.secondary).accessibilityHidden(true)
-                    playbackControls.frame(height: 24)
+                    playbackControls
                 }
                 if model.frameCount > 1 {
                     GridRow {
                         Text("Range").foregroundStyle(.secondary).accessibilityHidden(true)
-                        rangeControls.frame(height: 24)
+                        rangeControls
                     }
                 }
             }
@@ -159,7 +159,11 @@ struct ExportOptionsAccessory: View {
                 controls
             }
             HStack(spacing: 8) {
-                processingButton
+                if model.frameCount > 1 {
+                    processingButton
+                } else {
+                    timestampToggle.fixedSize()
+                }
                 Spacer(minLength: 0)
                 let estimate = estimateText
                 Text(estimate)
@@ -179,32 +183,33 @@ struct ExportOptionsAccessory: View {
     }
 
     private var formatControls: some View {
-        HStack(spacing: 8) {
-            Picker("Format", selection: $model.format) {
+        LuminareControlGroup(spacing: 8) {
+            LuminareCompactPicker(selection: $model.format) {
                 ForEach(ExportFormat.allCases, id: \.self) { format in
                     Text(verbatim: format.title).tag(format)
                 }
             }
+            .accessibilityLabel("Format")
             .frame(width: 162, alignment: .leading)
-            Picker("Resolution", selection: $model.resolutionCap) {
+            LuminareCompactPicker(selection: $model.resolutionCap) {
                 ForEach(ExportAccessoryModel.resolutionCaps, id: \.self) { cap in
                     Text(cap == 0 ? String(localized: "Original resolution") : String(localized: "\(String(cap)) px"))
                         .tag(cap)
                 }
             }
+            .accessibilityLabel("Resolution")
             .frame(maxWidth: .infinity, alignment: .leading)
             .help("Scale the video down so its longest side fits this many pixels.")
         }
-        .labelsHidden()
     }
 
     private var playbackControls: some View {
         HStack(spacing: 8) {
-            Picker("Playback", selection: $model.fpsChoice) {
+            LuminareCompactPicker(selection: $model.fpsChoice) {
                 Text("By frame rate").tag(ExportAccessoryModel.FPSChoice.frameRate)
                 Text("Target length").tag(ExportAccessoryModel.FPSChoice.targetDuration)
             }
-            .labelsHidden()
+            .accessibilityLabel("Playback")
             .frame(width: 162, alignment: .leading)
 
             if model.fpsChoice == .frameRate {
@@ -224,11 +229,11 @@ struct ExportOptionsAccessory: View {
 
     private var rangeControls: some View {
         HStack(spacing: 6) {
-            Picker("Range", selection: $model.trimEnabled) {
+            LuminareCompactPicker(selection: $model.trimEnabled) {
                 Text(fullRangeTitle).tag(false)
                 Text("Custom").tag(true)
             }
-            .labelsHidden()
+            .accessibilityLabel("Range")
             .frame(width: model.trimEnabled ? 112 : nil, alignment: .leading)
 
             if model.trimEnabled {
@@ -253,46 +258,35 @@ struct ExportOptionsAccessory: View {
             : String(localized: "All \(model.frameCount) screenshots")
     }
 
+    private var timestampToggle: some View {
+        LuminareToggle("Show capture time", isOn: $model.showsTimestamp)
+            .help("Burn each frame's capture time into the corner of the video.")
+    }
+
     private var processingButton: some View {
         let count = (model.showsTimestamp ? 1 : 0) + (model.skipSimilarFrames ? 1 : 0) + (model.interpolationFrames > 0 ? 1 : 0)
-        return Button {
+        return DialogButton(title: count == 0 ? "Image Processing…" : "Image Processing (\(count))…") {
             showsImageProcessing.toggle()
-        } label: {
-            if count == 0 {
-                Text("Image Processing…")
-            } else {
-                Text("Image Processing (\(count))…")
-            }
         }
-        .fixedSize()
         .luminarePopover(isPresented: $showsImageProcessing) {
-            VStack(alignment: .leading, spacing: 12) {
-                if model.frameCount > 1 {
-                    Toggle("Skip near-duplicate frames", isOn: $model.skipSimilarFrames)
-                        .help("Drop frames that barely changed from the previous kept frame. Originals are not deleted.")
+            LuminareSection {
+                LuminareToggle("Skip near-duplicate frames", isOn: $model.skipSimilarFrames)
+                    .help("Drop frames that barely changed from the previous kept frame. Originals are not deleted.")
+                timestampToggle
+                LuminareCompose("Crossfade", spacing: 6) {
+                    ExportNumberField(
+                        String(localized: "Crossfade frames"), value: $model.interpolationFrames,
+                        in: 0 ... ExportAccessoryModel.maxInterpolationFrames
+                    )
+                    .frame(width: 44, height: 22)
+                    LuminareCompactStepper("Crossfade frames", value: $model.interpolationFrames, in: 0 ... ExportAccessoryModel.maxInterpolationFrames)
+                        .controlSize(.small)
+                    Text("frames").foregroundStyle(.secondary)
                 }
-                Toggle("Show capture time", isOn: $model.showsTimestamp)
-                    .help("Burn each frame's capture time into the corner of the video.")
-                if model.frameCount > 1 {
-                    Divider()
-                    HStack(spacing: 6) {
-                        Text("Crossfade")
-                        Spacer(minLength: 12)
-                        ExportNumberField(
-                            String(localized: "Crossfade frames"), value: $model.interpolationFrames,
-                            in: 0 ... ExportAccessoryModel.maxInterpolationFrames
-                        )
-                        .frame(width: 44, height: 22)
-                        Stepper("Crossfade frames", value: $model.interpolationFrames, in: 0 ... ExportAccessoryModel.maxInterpolationFrames)
-                            .labelsHidden()
-                            .controlSize(.small)
-                        Text("frames").foregroundStyle(.secondary)
-                    }
-                    .help("Insert this many crossfaded frames between each screenshot for a smoother dissolve.")
-                }
+                .help("Insert this many crossfaded frames between each screenshot for a smoother dissolve.")
             }
-            .padding(16)
-            .frame(width: 280)
+            .padding(12)
+            .frame(width: 308)
         }
     }
 
@@ -310,17 +304,17 @@ struct ExportOptionsAccessory: View {
     }
 }
 
-/// NSSavePanel can accept Return without first sending the field an end-editing event.
-/// Publish valid edits immediately, but leave incomplete input alone until focus moves.
-private struct ExportNumberField: NSViewRepresentable {
+/// The save panel can accept Return before the field loses focus. Parse each valid edit;
+/// Luminare keeps incomplete input in the editor until the user finishes typing.
+private struct ExportNumberField: View {
     let label: String
-    let presets: [Int]
-    @Binding private var text: String
+    let presets: [String]
+    let text: Binding<String>
 
-    init(_ label: String, value: Binding<Int>, in bounds: ClosedRange<Int>, presets: [Int] = []) {
+    init(_ label: String, value: Binding<Int>, in bounds: ClosedRange<Int>, presets: [String] = []) {
         self.label = label
         self.presets = presets
-        _text = Binding(
+        text = Binding(
             get: { String(value.wrappedValue) },
             set: { input in
                 if let number = Int(input) {
@@ -334,7 +328,7 @@ private struct ExportNumberField: NSViewRepresentable {
         label = String(localized: "Target length in seconds")
         presets = []
         let style = FloatingPointFormatStyle<Double>.number.grouping(.never)
-        _text = Binding(
+        text = Binding(
             get: { seconds.wrappedValue.formatted(style) },
             set: { input in
                 if let number = try? Double(input, format: style, lenient: false), number.isFinite {
@@ -344,67 +338,9 @@ private struct ExportNumberField: NSViewRepresentable {
         )
     }
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(value: $text)
-    }
-
-    func makeNSView(context: Context) -> NSTextField {
-        let field: NSTextField
-        if presets.isEmpty {
-            field = NSTextField()
-            field.alignment = .right
-        } else {
-            let combo = NSComboBox()
-            combo.addItems(withObjectValues: presets.map(String.init))
-            combo.numberOfVisibleItems = presets.count
-            combo.completes = false
-            field = combo
-        }
-        field.delegate = context.coordinator
-        field.setAccessibilityLabel(label)
-        return field
-    }
-
-    func updateNSView(_ field: NSTextField, context: Context) {
-        let coordinator = context.coordinator
-        coordinator.value = $text
-        let current = text
-        guard coordinator.lastValue != current else { return }
-        coordinator.lastValue = current
-        if let editor = field.currentEditor() {
-            // An external change (e.g. the stepper) also has to reach AppKit's field editor.
-            editor.string = current
-            editor.selectAll(nil)
-        } else {
-            field.stringValue = current
-        }
-    }
-
-    final class Coordinator: NSObject, NSComboBoxDelegate {
-        var value: Binding<String>
-        var lastValue: String?
-
-        init(value: Binding<String>) {
-            self.value = value
-        }
-
-        func controlTextDidChange(_ notification: Notification) {
-            guard let field = notification.object as? NSTextField else { return }
-            value.wrappedValue = field.currentEditor()?.string ?? field.stringValue
-            // Don't rewrite a partial entry such as “0.” with its normalized numeric value.
-            lastValue = value.wrappedValue
-        }
-
-        func comboBoxSelectionDidChange(_ notification: Notification) {
-            guard let combo = notification.object as? NSComboBox,
-                  let selected = combo.objectValueOfSelectedItem as? String else { return }
-            value.wrappedValue = selected
-        }
-
-        func controlTextDidEndEditing(_ notification: Notification) {
-            guard let field = notification.object as? NSTextField else { return }
-            field.stringValue = value.wrappedValue
-        }
+    var body: some View {
+        LuminareLiveTextField(label, text: text, presets: presets)
+            .multilineTextAlignment(presets.isEmpty ? .trailing : .leading)
     }
 }
 

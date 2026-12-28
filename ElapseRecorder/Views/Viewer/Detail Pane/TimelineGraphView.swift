@@ -151,30 +151,49 @@ struct TimelineGraphView: View {
     private func timelineRow(_ event: TimelineEvent) -> some View {
         let label = TimelineEventRow(event: event, tracks: tracks)
         if event.windowID != nil {
-            HStack(spacing: 0) {
-                Button { open(event) } label: { label }
-                    .buttonStyle(.plain)
+            let arrowWidth: CGFloat = 28
+            Button { open(event) } label: {
+                HStack(spacing: 0) {
+                    label
+                    // Reserve the localized link's width without nesting a button inside a button.
+                    if case let .segment(_, number, _) = event.kind {
+                        windowLabel(number).hidden()
+                    }
+                    Image(systemSymbol: .chevronForward)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: arrowWidth)
+                        .accessibilityHidden(true)
+                }
+            }
+            .buttonStyle(.luminareRow)
+            .contentShape(.focusEffect, .rect(cornerRadius: 8).inset(by: 3))
+            .focusable(interactions: .edit)
+            .focused($focus, equals: .event(event.id))
+            .overlay(alignment: .trailing) {
                 if case let .segment(id, number, _) = event.kind {
                     Button {
                         store.send(.windowPickerSelectionChanged(.window(id: id)))
                     } label: {
-                        Text("Window \(number)")
-                            .foregroundStyle(laneColor(for: number))
+                        windowLabel(number).foregroundStyle(laneColor(for: number))
                     }
-                    .font(.caption)
-                    .buttonStyle(.link)
-                    .fixedSize()
+                    .buttonStyle(.luminareIcon)
+                    .keyboardShortcut(focus == .event(event.id) ? KeyboardShortcut(.return, modifiers: .option) : nil)
                     .accessibilityLabel("Open Window \(number)")
                     .help("Entire Window \(number)")
+                    .padding(.trailing, arrowWidth)
                 }
             }
-            .modifier(TimelineDisclosure { open(event) })
-            .contentShape(.focusEffect, .rect(cornerRadius: 8).inset(by: 3))
-            .focusable(interactions: .edit)
-            .focused($focus, equals: .event(event.id))
         } else {
             label
         }
+    }
+
+    private func windowLabel(_ number: Int) -> some View {
+        Text("Window \(number)")
+            .font(.caption)
+            .fixedSize()
+            .padding(4)
     }
 
     private func openSession() {
@@ -187,29 +206,6 @@ struct TimelineGraphView: View {
         case let .window(id, _, _, _, _): store.send(.windowPickerSelectionChanged(.window(id: id)))
         case .gap, .sessionEnd: break
         }
-    }
-}
-
-private struct TimelineDisclosure: ViewModifier {
-    let open: () -> Void
-    @State private var hovering = false
-
-    func body(content: Content) -> some View {
-        content
-            .padding(.trailing, 28)
-            .background(alignment: .trailing) {
-                // The window link is a separate button. Empty space and the chevron open the row.
-                Image(systemSymbol: .chevronForward)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                    .contentShape(.rect)
-                    .onTapGesture(perform: open)
-                    .accessibilityHidden(true)
-            }
-            .background { if hovering { Rectangle().fill(.quaternary.opacity(0.7)) } }
-            .onHover { hovering = $0 }
     }
 }
 

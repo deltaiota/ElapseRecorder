@@ -173,8 +173,8 @@ struct ScreenshotGrid: View {
 
     private var selectionBar: some View {
         let title = String(localized: "Export \(selectedIDs.count) Selected…")
-        return HStack(spacing: 0) {
-            ScreenshotExportButton(title: title, averageInterval: averageInterval, isFloating: true, action: onExport)
+        return LuminareFloatingBar(edgeToEdge: true) {
+            ScreenshotExportButton(title: title, averageInterval: averageInterval, floatingSpace: exportNamespace, action: onExport)
                 .foregroundStyle(Color.primary)
                 .disabled(isExportDisabled)
 
@@ -195,22 +195,7 @@ struct ScreenshotGrid: View {
                     .accessibilityHidden(true)
             }
         }
-        .buttonStyle(SelectionActionStyle())
         .accessibilityElement(children: .contain)
-        // Fit the complete layout into the moving capsule without reflowing either line.
-        .fixedSize(horizontal: true, vertical: false)
-        .visualEffect { [exportNamespace] content, geometry in
-            let width = geometry.bounds(of: .named(exportNamespace))?.width ?? geometry.size.width
-            return content.scaleEffect(min(1, width / geometry.size.width))
-        }
-        .frame(minWidth: 0, maxWidth: .infinity)
-        .coordinateSpace(.named(exportNamespace))
-        .background {
-            // Let the two buttons own the entire capsule, including the bar's usual padding.
-            LuminareFloatingBar { Color.clear }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
     }
 
     /// A placeholder only conveys a *gap between* captures, so drop any unavailable
@@ -349,25 +334,6 @@ struct ScreenshotGrid: View {
     }
 }
 
-private struct SelectionActionStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var isHovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(.rect)
-            .background {
-                if isEnabled, isHovering || configuration.isPressed {
-                    Capsule().inset(by: 4)
-                        .fill(.primary.opacity(configuration.isPressed ? 0.14 : 0.08))
-                }
-            }
-            .onHover { isHovering = $0 }
-            .opacity(isEnabled ? 1 : 0.5)
-    }
-}
-
 private struct ScreenshotCell: View {
     let record: ScreenshotRecord
     let isSelected: Bool
@@ -377,7 +343,7 @@ private struct ScreenshotCell: View {
     let onReveal: () -> Void
 
     var body: some View {
-        ScreenshotThumbnailView(record: record)
+        let thumbnail = ScreenshotThumbnailView(record: record)
             .aspectRatio(16 / 10, contentMode: .fit)
             .overlay(alignment: .bottomLeading) {
                 timestamp()
@@ -385,21 +351,21 @@ private struct ScreenshotCell: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay {
                 RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.separator),
+                    .strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator),
                                   lineWidth: isSelected ? 3 : 1)
             }
             .overlay {
                 if showsCursor {
                     RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.accentColor, lineWidth: 1.5)
+                        .stroke(.tint, lineWidth: 1.5)
                         .padding(-3)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 10))
-            .onTapGesture(perform: onClick)
             .accessibilityElement(children: .combine)
-            .accessibilityAction(.default, onClick)
-            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+
+        return Button(action: onClick) { thumbnail }
+            .buttonStyle(.luminareSelection(isSelected: isSelected, cornerRadius: 10))
+            .focusable(false)
             .accessibilityAction(named: Text("Quick Look"), onQuickLook)
             .contextMenu {
                 Button {

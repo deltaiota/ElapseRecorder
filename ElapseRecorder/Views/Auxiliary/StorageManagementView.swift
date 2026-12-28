@@ -91,7 +91,19 @@ struct StorageManagementView: View {
     private var captureLocation: some View {
         let location = FileStoragePaths.captureRootURL(customPath: customCaptureRootPath)
         return LuminareSection("Capture Location") {
-            LuminareButton("Choose…", label: {
+            LuminareCompose {
+                LuminareButtonRow {
+                    if !customCaptureRootPath.isEmpty {
+                        Button { proposeLocation(nil) } label: {
+                            Text("Reset to Default").padding(.horizontal, sectionPadding)
+                        }
+                    }
+                    Button { isChoosingFolder = true } label: {
+                        Text("Choose…").padding(.horizontal, sectionPadding)
+                    }
+                }
+                .luminareContentSize(contentMode: .fit, hasFixedHeight: true)
+            } label: {
                 FolderPathControl(url: location) { folder in
                     if !NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path) {
                         store.send(.storage(.failed(String(localized: "Could not open \(folder.path) in Finder."))))
@@ -105,27 +117,22 @@ struct StorageManagementView: View {
                         NSPasteboard.general.setString(location.path, forType: .string)
                     }
                 }
-                if !customCaptureRootPath.isEmpty {
-                    Button("Reset to Default") { proposeLocation(nil) }
-                        .buttonStyle(.borderless)
-                        .fixedSize()
+            }
+            .fileImporter(isPresented: $isChoosingFolder, allowedContentTypes: [.folder]) { result in
+                switch result {
+                case let .success(url): proposeLocation(url)
+                case let .failure(error): store.send(.storage(.failed(error.localizedDescription)))
                 }
-            }, action: { isChoosingFolder = true })
-                .fileImporter(isPresented: $isChoosingFolder, allowedContentTypes: [.folder]) { result in
-                    switch result {
-                    case let .success(url): proposeLocation(url)
-                    case let .failure(error): store.send(.storage(.failed(error.localizedDescription)))
-                    }
-                }
-                .fileDialogDefaultDirectory(location)
-                .confirmationDialog("Move existing captures?", isPresented: $isConfirmingLocation, titleVisibility: .visible) {
-                    Button("Move Existing Captures") { store.send(.storageRequested(.changeLocation(proposedFolder, moveExisting: true))) }
-                    Button("New Captures Only") { store.send(.storageRequested(.changeLocation(proposedFolder, moveExisting: false))) }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    let destination = proposedFolder?.path(percentEncoded: false) ?? String(localized: "Default (Application Support)")
-                    Text("New captures will be saved in \(destination). Recording pauses while existing captures are moved.")
-                }
+            }
+            .fileDialogDefaultDirectory(location)
+            .confirmationDialog("Move existing captures?", isPresented: $isConfirmingLocation, titleVisibility: .visible) {
+                Button("Move Existing Captures") { store.send(.storageRequested(.changeLocation(proposedFolder, moveExisting: true))) }
+                Button("New Captures Only") { store.send(.storageRequested(.changeLocation(proposedFolder, moveExisting: false))) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                let destination = proposedFolder?.path(percentEncoded: false) ?? String(localized: "Default (Application Support)")
+                Text("New captures will be saved in \(destination). Recording pauses while existing captures are moved.")
+            }
         }
     }
 
@@ -169,17 +176,13 @@ struct StorageManagementView: View {
     ) -> some View {
         let bounded = Binding(get: { value.wrappedValue }, set: { value.wrappedValue = min(maximum, max(1, $0)) })
         return GridRow {
-            Toggle(label, isOn: enabled)
-                .toggleStyle(.checkbox)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, sectionPadding)
+            LuminareToggle(label, isOn: enabled)
             HStack(spacing: 6) {
                 LuminareTextField(label, value: Binding(bounded), format: .number)
                     .multilineTextAlignment(.trailing)
                     .monospacedDigit()
-                    .luminareRoundingBehavior(top: true, bottom: true)
                     .frame(width: 108)
-                Stepper(label, value: bounded, in: 1 ... maximum)
+                LuminareCompactStepper(label, value: bounded, in: 1 ... maximum)
                     .controlSize(.small)
             }
             .labelsHidden()

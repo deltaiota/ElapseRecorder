@@ -219,7 +219,7 @@ struct SessionListColumn: View {
         case .partiallyCompacted:
             return AnyShapeStyle(.orange)
         case .compacted:
-            return AnyShapeStyle(Color.accentColor)
+            return AnyShapeStyle(.tint)
         }
     }
 

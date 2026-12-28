@@ -11,16 +11,14 @@ struct ApplicationSelectionSheet: View {
     }
 
     let source: Source
-    @Binding private var isPresented: Bool
+    @Environment(\.luminareDismiss) private var dismiss
     @State private var model: ApplicationSelectionModel
     @State private var catalog = ApplicationCatalog()
     @State private var isImporting = false
     @State private var importError: String?
-    @FocusState private var searchFocused: Bool
 
-    init(source: Source, isPresented: Binding<Bool>) {
+    init(source: Source) {
         self.source = source
-        _isPresented = isPresented
         switch source {
         case .whitelist:
             _model = State(initialValue: ApplicationSelectionModel())
@@ -79,8 +77,7 @@ struct ApplicationSelectionSheet: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                DialogButton(title: "Cancel") { isPresented = false }
-                    .keyboardShortcut(searchFocused ? nil : .cancelAction)
+                DialogButton(title: "Cancel", action: dismiss)
                 DialogButton(title: isAdding ? "Add to Whitelist" : "Done", prominent: isAdding, action: confirm)
                     .keyboardShortcut(.defaultAction)
                     .disabled(isAdding && model.selection.isEmpty)
@@ -171,7 +168,6 @@ struct ApplicationSelectionSheet: View {
         let deselect: LocalizedStringKey = model.isFiltering ? "Deselect Matches" : "Deselect All"
         return HStack(spacing: 12) {
             LuminareSearchField("Search Applications", text: $model.searchText)
-                .focused($searchFocused)
                 .luminareToolbarControls()
                 .luminareCornerRadius(8)
             LuminareButtonRow {
@@ -236,7 +232,7 @@ struct ApplicationSelectionSheet: View {
         case let .captures(apps, selection):
             selection.wrappedValue = model.selection.intersection(apps.lazy.map(\.id))
         }
-        isPresented = false
+        dismiss()
     }
 }
 
@@ -264,6 +260,6 @@ private struct ApplicationIcon: View {
 
 #Preview {
     LuminareView {
-        ApplicationSelectionSheet(source: .whitelist(excluding: ["com.apple.Safari", "com.apple.finder"], defaultInterval: 5, add: { _ in }), isPresented: .constant(true))
+        ApplicationSelectionSheet(source: .whitelist(excluding: ["com.apple.Safari", "com.apple.finder"], defaultInterval: 5, add: { _ in }))
     }
 }

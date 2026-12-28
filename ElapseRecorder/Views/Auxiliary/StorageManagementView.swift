@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 
 struct StorageManagementView: View {
     let store: StoreOf<ViewerFeature>
-    @Binding private var isPresented: Bool
+    @Environment(\.luminareDismiss) private var dismiss
     @Environment(\.luminareSectionHorizontalPadding) private var sectionPadding
     @Default(.customCaptureRootPath) private var customCaptureRootPath
     @Default(.retentionMaxAgeEnabled) private var retentionAgeEnabled
@@ -28,9 +28,8 @@ struct StorageManagementView: View {
     @State private var proposedFolder: URL?
     @State private var isConfirmingLocation = false
 
-    init(store: StoreOf<ViewerFeature>, isPresented: Binding<Bool>) {
+    init(store: StoreOf<ViewerFeature>) {
         self.store = store
-        _isPresented = isPresented
         let available = Set(store.apps.map(\.id))
         _selectedIDs = State(initialValue: store.selectedBundleIdentifier.map { available.intersection([$0]) } ?? available)
     }
@@ -54,7 +53,7 @@ struct StorageManagementView: View {
             HStack(spacing: 8) {
                 feedback
                 Spacer(minLength: 0)
-                DialogButton(title: "Done") { isPresented = false }
+                DialogButton(title: "Done", action: dismiss)
                     .keyboardShortcut(.defaultAction)
                     .disabled(store.storage.operation != nil)
             }
@@ -62,12 +61,9 @@ struct StorageManagementView: View {
         }
         .frame(width: 560, height: 610)
         .libraryBackgroundBlocked(isSelectingApps)
-        .onExitCommand {
-            if store.storage.operation == nil, !isSelectingApps { isPresented = false }
-        }
         .onChange(of: store.apps.map(\.id)) { _, ids in selectedIDs.formIntersection(ids) }
         .luminareModal(isPresented: $isSelectingApps) {
-            ApplicationSelectionSheet(source: .captures(store.apps, selection: $selectedIDs), isPresented: $isSelectingApps)
+            ApplicationSelectionSheet(source: .captures(store.apps, selection: $selectedIDs))
         }
     }
 

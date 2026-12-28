@@ -10,7 +10,6 @@ struct AppView: View {
     let store: StoreOf<AppFeature>
     let presentation: LibraryPresentation
     @Environment(\.luminareTitleBarHeight) private var titleBarHeight
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var isShowingRecordingPermissionHint = false
 
     var body: some View {
@@ -21,8 +20,7 @@ struct AppView: View {
             activeSessions: store.captureEngine.activeSessions
         )
         let actions = viewerActions
-        let storage = presentation.isPresented(.storage)
-        let whitelist = presentation.isPresented(.whitelist)
+        let cancelExport: () -> Void = { viewer.send(.export(.cancelButtonTapped)) }
         LuminareDividedStack {
             VStack(spacing: 0) {
                 statusBar
@@ -50,30 +48,36 @@ struct AppView: View {
         .libraryBackgroundBlocked(presentation.isShowingDialog || viewer.export.phase != nil)
         .overlay {
             if viewer.export.phase == .preparing {
-                ExportPreparationView { viewer.send(.export(.cancelButtonTapped)) }
+                ExportPreparationView(onCancel: cancelExport)
             }
         }
         .quickLookPreview(Binding(
             get: { viewer.preview?.item?.url },
             set: { if $0 == nil { viewer.send(.quickLookDismissed) } }
         ))
-        .luminareModal(isPresented: .constant(viewer.export.status != nil)) {
+        .luminareModal(
+            isPresented: Binding(
+                get: { viewer.export.status != nil },
+                set: { if !$0, viewer.export.status != nil { cancelExport() } }
+            ),
+            interactiveDismissDisabled: true
+        ) {
             if let status = viewer.export.status {
-                ExportProgressSheet(
-                    status: status,
-                    onCancel: { viewer.send(.export(.cancelButtonTapped)) }
-                )
+                ExportProgressSheet(status: status, onCancel: cancelExport)
             }
         }
-        .luminareModal(isPresented: storage) {
-            StorageManagementView(store: viewer, isPresented: storage)
+        .luminareModal(
+            isPresented: presentation.isPresented(.storage),
+            interactiveDismissDisabled: viewer.storage.operation != nil
+        ) {
+            StorageManagementView(store: viewer)
         }
-        .luminareModal(isPresented: whitelist) {
+        .luminareModal(isPresented: presentation.isPresented(.whitelist)) {
             ApplicationSelectionSheet(source: .whitelist(
                 excluding: Set(store.whitelistConfigs.map(\.bundleIdentifier)),
                 defaultInterval: store.defaultCaptureInterval,
                 add: { store.send(.addWhitelistConfigsButtonTapped($0)) }
-            ), isPresented: whitelist)
+            ))
         }
         .alert(Text(viewer.errorMessage ?? ""), isPresented: Binding(
             get: { viewer.errorMessage != nil && !presentation.isShowingDialog },
@@ -103,7 +107,7 @@ struct AppView: View {
                 }
             }
 
-            LuminareToolTip(arrowEdge: .bottom, trigger: voiceOverEnabled ? .click : .hover) {
+            LuminareToolTip(arrowEdge: .bottom) {
                 diagnosticsPopover()
             } label: {
                 Image(systemSymbol: .stethoscope)

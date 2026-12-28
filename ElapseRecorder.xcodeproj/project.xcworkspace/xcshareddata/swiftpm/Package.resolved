@@ -60,7 +60,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/KrLite/Luminare.git",
       "state" : {
-        "revision" : "5ccf20d5624ba4d7aaa0cf0b143f3db66336ec26"
+        "revision" : "c3cca592411084ba27c6324257cc848a070402c4"
       }
     },
     {

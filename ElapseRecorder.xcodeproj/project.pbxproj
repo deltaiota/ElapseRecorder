@@ -739,8 +739,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/KrLite/Luminare.git";
 			requirement = {
-				branch = local;
-				kind = branch;
+				kind = revision;
+				revision = c5466a2148894fd17972b650d9761874329c589d;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
